@@ -1802,7 +1802,12 @@ void vultures_layout_itemwin(struct window *win)
                  * chars, small ints and pointers */
                 if (winelem->menu_id_v > (void*)0x10000)
                     winelem->pd.obj = (struct obj *)winelem->menu_id_v; 
-                else if (win->id == WIN_INVEN)
+                /* ... or it lists the inventory, where each item is known
+                 * by its inventory letter */
+                else if (win->id == WIN_INVEN ||
+                         (winelem->accelerator &&
+                          winelem->menu_id_v == (void*)(long)winelem->accelerator &&
+                          glyph_is_object(winelem->pd.glyph)))
                 {
                     invitem = gi.invent;
                     while (invitem && invitem->invlet != winelem->accelerator)
