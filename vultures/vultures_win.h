@@ -235,6 +235,7 @@ extern int vultures_winid_minimap;
 extern int vultures_winid_enhance;
 extern SDL_Surface * vultures_statusbar;
 extern int vultures_whatis_singleshot;
+extern int vultures_mouse_seen;
 extern int vultures_windows_inited;
 
 

@@ -55,6 +55,7 @@ int vultures_winid_minimap = 0;
 int vultures_winid_enhance = 0;
 SDL_Surface * vultures_statusbar = NULL;
 int vultures_whatis_singleshot = 0;
+int vultures_mouse_seen = 0; /* the pointer has shown where it is */
 
 static int * vultures_messages_ages = NULL;
 static char ** vultures_messages_buf = NULL;
@@ -778,6 +779,9 @@ static int vultures_event_dispatcher_core(SDL_Event * event, void * result, stru
         /* find out what window the mouse is over now */
         mouse = vultures_get_mouse_pos();
         win = vultures_get_window_from_point(topwin, mouse);
+
+        if (event->type == SDL_MOUSEMOTION || event->type == SDL_MOUSEBUTTONDOWN)
+            vultures_mouse_seen = 1;
 
         /* All other events belong to the window under the mouse cursor */
         if (event->type == SDL_MOUSEMOTION)

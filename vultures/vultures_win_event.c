@@ -415,8 +415,11 @@ int vultures_eventh_level(struct window* handler, struct window* target,
             break;
 
         case SDL_TIMEREVENT:
-            /* hovering on a border: scroll */
-            if (target != handler && target->menu_id)
+            /* hovering on a border: scroll, but only if the pointer really is
+             * over our window; before it first moves, or after it has left,
+             * it is reported as resting in a corner */
+            if (target != handler && target->menu_id && vultures_mouse_seen &&
+                (SDL_GetAppState() & SDL_APPMOUSEFOCUS))
             {
                 int increment = (event->user.code / 500) + 1;
                 switch (target->menu_id)
