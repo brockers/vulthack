@@ -252,11 +252,11 @@ void vultures_parse_tileconf(FILE *fp, struct gametiles **gt_ptr)
     tilenames[TT_CURSOR] = cursornames;
 
     vultures_typecount[TT_WALL] = 0;
-    tilenames[TT_WALL] = malloc(0);
+    tilenames[TT_WALL] = NULL; /* grows as the config names tiles */
     vultures_typecount[TT_FLOOR] = 0;
-    tilenames[TT_FLOOR] = malloc(0);
+    tilenames[TT_FLOOR] = NULL; /* grows as the config names tiles */
     vultures_typecount[TT_EDGE] = 0;
-    tilenames[TT_EDGE] = malloc(0);
+    tilenames[TT_EDGE] = NULL; /* grows as the config names tiles */
 
     for (i = 0; i < NUM_TILETYPES; i++)
     {
@@ -610,7 +610,7 @@ static void init_objnames()
 
     tilenames[TT_OBJECT] = malloc(vultures_typecount[TT_OBJECT] * sizeof(char*));
 
-    for(i = 0; !i || objects[i].oc_class != ILLOBJ_CLASS; i++)
+    for (i = 0; i < NUM_OBJECTS; i++)
     {
         tilenames[TT_OBJECT][i] = malloc(41 * sizeof(char)); /* makedefs uses max 30 chars + '\0' */
         tilenames[TT_OBJECT][i][0] = '\0';
@@ -626,7 +626,12 @@ static void init_objnames()
         {
             nameptr = (char*)obj_descr[i].oc_name;
 
-            switch (objects[i].oc_class)
+            /* the stand-ins for a whole class of objects, shown for things
+             * that have not been seen well enough to tell what they are,
+             * are named GENERIC_POTION and so on */
+            if (!strncmp(nameptr, "generic ", 8))
+                snprintf(tilenames[TT_OBJECT][i], 40, "%s", nameptr);
+            else switch (objects[i].oc_class)
             {
                 case WAND_CLASS:
                     snprintf(tilenames[TT_OBJECT][i], 40, "WAN_%s", nameptr); break;
@@ -698,10 +703,10 @@ static void init_monnames()
     for (i = 0; mons[i].mlet; i++)
     {
         tilenames[TT_MONSTER][i] = malloc(64 * sizeof(char));
-        if (mons[i].mlet == S_HUMAN && !strncmp(mons[i].mname, "were", 4))
-            snprintf(tilenames[TT_MONSTER][i], 64, "PM_HUMAN_%s", mons[i].mname);
+        if (mons[i].mlet == S_HUMAN && !strncmp(mons[i].pmnames[NEUTRAL], "were", 4))
+            snprintf(tilenames[TT_MONSTER][i], 64, "PM_HUMAN_%s", mons[i].pmnames[NEUTRAL]);
         else
-            snprintf(tilenames[TT_MONSTER][i], 64, "PM_%s", mons[i].mname);
+            snprintf(tilenames[TT_MONSTER][i], 64, "PM_%s", mons[i].pmnames[NEUTRAL]);
 
         for (c = tilenames[TT_MONSTER][i]; *c; c++)
         {

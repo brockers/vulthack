@@ -11,31 +11,36 @@
 extern struct window_procs vultures_procs;
 
 
-extern void win_vultures_init();
+extern void win_vultures_init(int);
 
 /* external declarations */
 extern void vultures_init_nhwindows(int *, char **);
-extern void vultures_get_nh_event() ;
+extern void vultures_get_nh_event(void);
 extern void vultures_exit_nhwindows(const char *);
 extern void vultures_suspend_nhwindows(const char *);
-extern void vultures_resume_nhwindows();
+extern void vultures_resume_nhwindows(void);
 extern winid vultures_create_nhwindow(int);
 extern void vultures_clear_nhwindow(winid);
-extern void vultures_display_nhwindow(winid, BOOLEAN_P);
+extern void vultures_display_nhwindow(winid, boolean);
 extern void vultures_dismiss_nhwindow(winid);
 extern void vultures_destroy_nhwindow(winid);
 extern void vultures_curs(winid,int,int);
 extern void vultures_putstr(winid, int, const char *);
-extern void vultures_display_file(const char *, BOOLEAN_P);
-extern void vultures_start_menu(winid);
-extern void vultures_add_menu(int,int,const ANY_P *,
-			CHAR_P,CHAR_P,int,const char *, BOOLEAN_P);
+extern void vultures_display_file(const char *, boolean);
+extern void vultures_start_menu(winid, unsigned long);
+extern void vultures_add_menu(winid, const glyph_info *, const ANY_P *,
+			char, char, int, int, const char *, unsigned int);
+extern void vultures_add_menu_item(winid, int, const ANY_P *,
+			char, char, int, const char *, boolean);
 extern void vultures_end_menu(winid, const char *);
 extern int vultures_select_menu(winid, int, MENU_ITEM_P **);
-extern char vultures_message_menu(CHAR_P,int,const char *);
-extern void vultures_update_inventory();
-extern void vultures_mark_synch();
-extern void vultures_wait_synch();
+extern char vultures_message_menu(char,int,const char *);
+extern void vultures_update_inventory(int);
+extern win_request_info * vultures_ctrl_nhwindow(winid, int, win_request_info *);
+extern char * vultures_getmsghistory(boolean);
+extern void vultures_putmsghistory(const char *, boolean);
+extern void vultures_mark_synch(void);
+extern void vultures_wait_synch(void);
 #ifdef CLIPPING
 extern void vultures_cliparound(int, int);
 #endif
@@ -44,26 +49,24 @@ extern void vultures_update_positionbar(char *);
 #endif
 extern void vultures_raw_print(const char *);
 extern void vultures_raw_print_bold(const char *);
-extern int vultures_nhgetch();
-extern int vultures_nh_poskey(int *, int *, int *);
-extern void vultures_nhbell();
-extern int vultures_doprev_message();
-extern char vultures_yn_function(const char *, const char *, CHAR_P);
+extern int vultures_nhgetch(void);
+extern int vultures_nh_poskey(coordxy *, coordxy *, int *);
+extern void vultures_nhbell(void);
+extern int vultures_doprev_message(void);
+extern char vultures_yn_function(const char *, const char *, char);
 extern void vultures_getlin(const char *,char *);
-extern int vultures_get_ext_cmd();
+extern int vultures_get_ext_cmd(void);
 extern void vultures_number_pad(int);
-extern void vultures_delay_output();
-extern void vultures_start_screen();
-extern void vultures_end_screen();
-extern void vultures_outrip(winid,int);
+extern void vultures_delay_output(void);
+extern void vultures_outrip(winid, int, time_t);
 extern void vultures_preference_update(const char *);
 #ifdef CHANGE_COLOR
 extern void vultures_change_color(int color,long rgb,int reverse);
-#ifdef MAC
+#ifdef MACOS9
 extern void vultures_change_background(int white_or_black);
 extern short set_vultures_font_name(winid, char *);
 #endif
-extern char * vultures_get_color_string();
+extern char * vultures_get_color_string(void);
 #endif
 
 

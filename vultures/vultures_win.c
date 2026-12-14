@@ -89,7 +89,6 @@ static int vultures_handle_event(struct window * topwin, struct window * win,
                                  void * result, SDL_Event * event, int * redraw);
 static void vultures_check_enhance(void);
 
-extern boolean can_advance(int skill, int speedy);
 
 /******************************
  * window management functions
@@ -1285,7 +1284,7 @@ int vultures_draw_messages(struct window * win)
     char * message;
     int refresh_x, refresh_y, refresh_h, refresh_w;
     SDL_Surface * shade = win->image;
-    int time_cur = moves;
+    int time_cur = svm.moves;
 
     if (vultures_messages_getshown() != 0)
         /* set time_cur to the age of the first shown message */
@@ -1801,7 +1800,7 @@ void vultures_layout_itemwin(struct window *win)
                     winelem->pd.obj = (struct obj *)winelem->menu_id_v; 
                 else if (win->id == WIN_INVEN)
                 {
-                    invitem = invent;
+                    invitem = gi.invent;
                     while (invitem && invitem->invlet != winelem->accelerator)
                         invitem = invitem->nobj;
                     winelem->pd.obj = invitem;
@@ -2345,15 +2344,11 @@ void vultures_parse_statusline(struct window * statuswin, const char * str)
 #endif
 
     /* money */
-#ifndef GOLDOBJ
-        val = u.ugold;
-#else
-        val = money_cnt(invent);
-#endif
+    val = money_cnt(gi.invent);
     if (val >= 100000)
-        sprintf(tokenarray[3][2]->caption, "%c:%-2ldk", oc_syms[COIN_CLASS], val / 1000);
+        sprintf(tokenarray[3][2]->caption, "%c:%-2ldk", def_oc_syms[COIN_CLASS].sym, val / 1000);
     else
-        sprintf(tokenarray[3][2]->caption, "%c:%-2ld", oc_syms[COIN_CLASS], val);
+        sprintf(tokenarray[3][2]->caption, "%c:%-2ld", def_oc_syms[COIN_CLASS].sym, val);
 
     /* Experience */
     if (Upolyd)
@@ -2390,7 +2385,7 @@ void vultures_parse_statusline(struct window * statuswin, const char * str)
 
     /* time */
     if(flags.time)
-        sprintf(tokenarray[3][3]->caption, "T:%ld", moves);
+        sprintf(tokenarray[3][3]->caption, "T:%ld", svm.moves);
     else
         tokenarray[3][3]->caption[0] = '\0';
 
@@ -2654,7 +2649,7 @@ void vultures_messages_add(const char * str)
         free(vultures_messages_buf[vultures_messages_top]);
 
     vultures_messages_buf[vultures_messages_top] = strdup(str);
-    vultures_messages_ages[vultures_messages_top] = moves;
+    vultures_messages_ages[vultures_messages_top] = svm.moves;
 }
 
 
@@ -2701,6 +2696,41 @@ void vultures_messages_destroy(void)
 
     free(vultures_messages_buf);
     free(vultures_messages_ages);
+}
+
+
+/* hand the message history to the core, oldest message first, so that it
+ * can be saved with the game; init starts over, NULL marks the end */
+char * vultures_getmsghistory(boolean init)
+{
+    static int remaining = 0;
+    int msg_id;
+
+    if (!vultures_messages_buf)
+        return NULL;
+
+    if (init)
+        remaining = V_MESSAGEBUF_SIZE;
+
+    while (remaining > 0)
+    {
+        remaining--;
+        msg_id = (vultures_messages_top - remaining + V_MESSAGEBUF_SIZE) % V_MESSAGEBUF_SIZE;
+        if (vultures_messages_buf[msg_id])
+            return vultures_messages_buf[msg_id];
+    }
+
+    return NULL;
+}
+
+
+/* take a message into the history without displaying it: the core does
+ * this for each saved message when a game is restored (and then once
+ * more with NULL), and for messages that were not shown */
+void vultures_putmsghistory(const char * msg, boolean is_restoring UNUSED)
+{
+    if (msg)
+        vultures_messages_add(msg);
 }
 
 
@@ -2796,23 +2826,23 @@ void vultures_show_mainmenu()
     menu_item *selected;
 
     winid = vultures_create_nhwindow(NHW_MENU);
-    vultures_start_menu(winid);
+    vultures_start_menu(winid, MENU_BEHAVE_STANDARD);
     
     any.a_int = 1;
-    vultures_add_menu(winid, NO_GLYPH, &any, 'h', 0, ATR_BOLD,
-                      "Help", MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 'h', 0, ATR_BOLD,
+                      "Help", FALSE);
     any.a_int = 2;
-    vultures_add_menu(winid, NO_GLYPH, &any, 'O', 0, ATR_BOLD,
-                      "Options", MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 'O', 0, ATR_BOLD,
+                      "Options", FALSE);
     any.a_int = 3;
-    vultures_add_menu(winid, NO_GLYPH, &any, 'I', 0, ATR_BOLD,
-                      "Interface options", MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 'I', 0, ATR_BOLD,
+                      "Interface options", FALSE);
     any.a_int = 4;
-    vultures_add_menu(winid, NO_GLYPH, &any, 'S', 0, ATR_BOLD,
-                      "Save & Quit", MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 'S', 0, ATR_BOLD,
+                      "Save & Quit", FALSE);
     any.a_int = 5;
-    vultures_add_menu(winid, NO_GLYPH, &any, 'Q', 0, ATR_BOLD,
-                      "Quit", MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 'Q', 0, ATR_BOLD,
+                      "Quit", FALSE);
 
     vultures_end_menu(winid, "Main menu");
     n = vultures_select_menu(winid, PICK_ONE, &selected);

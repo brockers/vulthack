@@ -21,10 +21,6 @@
 #define META(c) (0x80 | (c))
 #define CTRL(c) (0x1f & (c))
 
-extern int take_off();
-extern int select_off(struct obj *);
-extern long takeoff_mask;
-extern const char *disrobing;
 
 enum scrolltypes {
     V_SCROLL_LINE_REL,
@@ -1502,27 +1498,27 @@ int vultures_inventory_context_menu(struct window * target)
             case V_INVACTION_PUT_ON:key = 'P'; break;
             case V_INVACTION_WIELD: key = 'w'; break;
             case V_INVACTION_REMOVE:
-                /* we call a bunch of functions in do_wear.c directly here;
-                    * we can do so safely because take_off() directly accounts for
-                    * elapsed turns */
-                select_off(target->pd.obj); /* sets takoff_mask */
-                if (takeoff_mask)
+                /* hand the core the command and the item it is for, the way
+                 * its own item menu does: worn things are taken off, and
+                 * what is merely held is let go by wielding nothing */
+                if (target->pd.obj)
                 {
-                    /* default activity for armor and/or accessories,
-                        * possibly combined with weapons */
-                    disrobing = "disrobing";
+                    struct obj * invobj = target->pd.obj;
 
-                    /* specific activity when handling weapons only */
-                    if (!(takeoff_mask & ~(W_WEP|W_SWAPWEP|W_QUIVER)))
-                        disrobing = "disarming";
-
-                    (void) take_off();
+                    if (invobj->owornmask & (W_ARMOR | W_ACCESSORY))
+                    {
+                        cmdq_add_ec(CQ_CANNED, ia_dotakeoff);
+                        cmdq_add_key(CQ_CANNED, invobj->invlet);
+                    }
+                    else if (invobj == uwep)
+                    {
+                        cmdq_add_ec(CQ_CANNED, dowield);
+                        cmdq_add_key(CQ_CANNED, '-');
+                    }
                 }
-                /* having performed an action we need to return to the main game loop
-                    * so that thing like AC and vision (because of helmets & amulets of ESP)
-                    * get recalculated.
-                    * However we do not want to perform any more actions or cause messages
-                    * to be printed. CTRL+r (redraw) is a suitable NOP */
+                /* the core runs what we queued when it next wants a command, so
+                 * we need to return to the main game loop without doing anything
+                 * or causing messages to be printed. CTRL+r (redraw) is a suitable NOP */
                 key = CTRL('r');
                 return V_EVENT_HANDLED_FINAL;
 

@@ -16,11 +16,7 @@
 #include "vultures_gen.h"
 #include "vultures_mou.h"
 
-#include "epri.h"
 
-/* lookat isn't in the nethack headers, but we use it here ... */
-extern struct permonst * lookat(int, int, char *, char *);
-extern short glyph2tile[];
 
 #define CMD_TRAVEL (char)0x90
 #define META(c) (0x80 | (c))
@@ -96,7 +92,10 @@ point vultures_map_highlight = {-1, -1};
 int vultures_map_highlight_objects = 0;
 
 
-static const int vultures_tilemap_misc[MAXPCHARS] = {
+/* indexed by dungeon symbol; one more than there are symbols, because
+ * the core answers MAXPCHARS for a glyph that is none of them */
+static const int vultures_tilemap_misc[MAXPCHARS + 1] = {
+    [MAXPCHARS] = V_TILE_NONE,
 #ifdef VULTURESCLAW
     [S_toilet] = V_MISC_TOILET,
 #endif
@@ -119,6 +118,18 @@ static const int vultures_tilemap_misc[MAXPCHARS] = {
     [S_vcdoor] = V_MISC_VDOOR_WOOD_CLOSED,
     [S_hcdoor] = V_MISC_HDOOR_WOOD_CLOSED,
     [S_room] = V_TILE_FLOOR_COBBLESTONE,
+    [S_darkroom] = V_TILE_FLOOR_COBBLESTONE,
+    [S_engroom] = V_TILE_FLOOR_COBBLESTONE,
+    [S_engrcorr] = V_TILE_FLOOR_ROUGH,
+    [S_brupstair] = V_MISC_STAIRS_UP,
+    [S_brdnstair] = V_MISC_STAIRS_DOWN,
+    [S_brupladder] = V_MISC_LADDER_UP,
+    [S_brdnladder] = V_MISC_LADDER_DOWN,
+    [S_lavawall] = V_TILE_FLOOR_LAVA,
+    [S_vibrating_square] = V_MISC_MAGIC_TRAP,
+    [S_trapped_door] = V_MISC_MAGIC_TRAP,
+    [S_trapped_chest] = V_MISC_MAGIC_TRAP,
+    [S_poisoncloud] = V_MISC_STINKING_CLOUD,
     [S_corr] = V_TILE_FLOOR_ROUGH,
     [S_upstair] = V_MISC_STAIRS_UP,
     [S_dnstair] = V_MISC_STAIRS_DOWN,
@@ -191,10 +202,11 @@ static int vultures_get_wall_decor(int floortype, int wally, int wallx, int floo
 static int vultures_get_floor_decor(int floorstyle, int floory, int floorx);
 static void vultures_clear_floor_edges(int y, int x);
 static void vultures_get_wall_tiles(int y, int x);
-static int vultures_monster_to_tile(int mon_id, XCHAR_P x, XCHAR_P y);
+static int vultures_monster_to_tile(int mon_id, coordxy x, coordxy y);
 static char vultures_mappos_to_dirkey(point mappos);
 static void vultures_clear_walls(int y, int x);
 static void vultures_build_tilemap(void);
+static void vultures_print_glyph_internal(winid window, coordxy x, coordxy y, int glyph);
 
 
 
@@ -693,7 +705,7 @@ int vultures_draw_level(struct window * win)
     vultures_tilecache_age();
 
     vultures_map_draw_msecs = SDL_GetTicks() - startticks;
-    vultures_map_draw_lastmove = moves;
+    vultures_map_draw_lastmove = svm.moves;
 
     return 1;
 }
@@ -713,8 +725,8 @@ int vultures_draw_map(struct window * win)
 #ifdef VULTURESCLAW
     describe_level(txt->caption, TRUE);
 #else
-    if (!describe_level(txt->caption))
-        sprintf(txt->caption, "%s, level %d ", dungeons[u.uz.dnum].dname, depth(&u.uz));
+    if (!describe_level(txt->caption, 0))
+        sprintf(txt->caption, "%s, level %d ", svd.dungeons[u.uz.dnum].dname, depth(&u.uz));
 #endif
     txt->x = (win->w - vultures_text_length(V_FONT_HEADLINE, txt->caption)) / 2;
     txt->abs_x = win->abs_x + txt->x;
@@ -730,12 +742,20 @@ int vultures_draw_map(struct window * win)
         for (j = 1; j < V_MAP_WIDTH; j++)
         {
             if (vultures_map_glyph[i][j] != NO_GLYPH &&
-                (vultures_map_glyph[i][j] != cmap_to_glyph(S_stone) ||
-                (level.locations[j][i].seenv && vultures_map_tile_is_dark[i][j] == 2))) {
-                vultures_put_img(
-                        map_x+VULTURES_MAP_SYMBOL_WIDTH*j,
-                        map_y+VULTURES_MAP_SYMBOL_HEIGHT*i,
-                        vultures_map_symbols[glyph2tile[vultures_map_glyph[i][j]]]); 
+                (vultures_map_glyph[i][j] != GLYPH_UNEXPLORED ||
+                (levl[j][i].seenv && vultures_map_tile_is_dark[i][j] == 2))) {
+                /* the core knows which tile of its tile set shows a glyph;
+                 * the parchment symbols are a small copy of that set */
+                glyph_info glyphinfo;
+                int tileidx;
+
+                map_glyphinfo(j, i, vultures_map_glyph[i][j], 0, &glyphinfo);
+                tileidx = glyphinfo.gm.tileidx;
+                if (tileidx >= 0 && tileidx < V_MAX_MAP_SYMBOLS && vultures_map_symbols[tileidx])
+                    vultures_put_img(
+                            map_x+VULTURES_MAP_SYMBOL_WIDTH*j,
+                            map_y+VULTURES_MAP_SYMBOL_HEIGHT*i,
+                            vultures_map_symbols[tileidx]);
             }
         }
 
@@ -875,14 +895,14 @@ void vultures_clear_map()
             /* ideally this is what we'd do to clear background:
             * vultures_map_back[i][j] = V_MISC_UNMAPPED_AREA;
             * unfortunately doing so breaks dark tiles in rooms... */
-            vultures_print_glyph(0, j, i, cmap_to_glyph(S_stone));
+            vultures_print_glyph_internal(0, j, i, GLYPH_UNEXPLORED);
             vultures_map_trap[i][j] = V_TILE_NONE;
             vultures_map_furniture[i][j] = V_TILE_NONE;
             vultures_map_obj[i][j] = V_TILE_NONE;
             vultures_map_mon[i][j] = V_TILE_NONE;
             vultures_map_specialeff[i][j] = V_TILE_NONE;
             vultures_map_specialattr[i][j] = 0;
-            vultures_map_glyph[i][j] = cmap_to_glyph(S_stone);
+            vultures_map_glyph[i][j] = GLYPH_UNEXPLORED;
 
             vultures_clear_floor_edges(i, j);
             vultures_clear_walls(i, j);
@@ -966,23 +986,49 @@ static void vultures_set_map_data(int ** data_array, int x, int y, int newval, i
 
 
 
-void vultures_print_glyph(winid window, XCHAR_P x, XCHAR_P y, int glyph)
+/* the dungeon symbol (S_stone, S_room, ...) that a glyph stands for, or
+ * MAXPCHARS if it is not one; the core has separate glyphs for places
+ * that are unexplored or blank, which we draw like solid stone */
+static int vultures_glyph_to_cmap(int glyph)
+{
+    if (glyph_is_unexplored(glyph) || glyph_is_nothing(glyph))
+        return S_stone;
+
+    return glyph_to_cmap(glyph);
+}
+
+
+/* the special attributes of what a glyph shows (MG_PET and so on) */
+static unsigned int vultures_glyph_attributes(int glyph, coordxy x, coordxy y)
+{
+    glyph_info glyphinfo;
+
+    map_glyphinfo(x, y, glyph, 0, &glyphinfo);
+    return glyphinfo.gm.glyphflags;
+}
+
+
+void vultures_print_glyph(winid window, coordxy x, coordxy y,
+                          const glyph_info *glyphinfo,
+                          const glyph_info *bkglyphinfo UNUSED)
+{
+    vultures_print_glyph_internal(window, x, y, glyphinfo->glyph);
+}
+
+
+static void vultures_print_glyph_internal(winid window, coordxy x, coordxy y, int glyph)
 {
     struct obj  *obj;
     struct trap *trap;
-    int character, colour;
     int memglyph;
+    int cmap = vultures_glyph_to_cmap(glyph);
 
     /* if we're blind, we also need to print what we remember under us */
     if (!cansee(x,y) && x == u.ux && y == u.uy)
     {
-#ifdef DISPLAY_LAYERS
-        memglyph = memory_glyph(x,y);
-#else
-        memglyph = level.locations[x][y].glyph;
-#endif
+        memglyph = levl[x][y].glyph;
         if (glyph != memglyph)
-            vultures_print_glyph(window, x, y, memglyph);
+            vultures_print_glyph_internal(window, x, y, memglyph);
     }
 
     int map_mon = vultures_map_mon[y][x];
@@ -1013,19 +1059,21 @@ void vultures_print_glyph(winid window, XCHAR_P x, XCHAR_P y, int glyph)
     {
         /* various special effects, these occur only during the player's turn and should be
          * layered on top of everything else */
-        if (glyph >= GLYPH_ZAP_OFF && glyph < GLYPH_WARNING_OFF)
-            map_special = vultures_tilemap_misc[S_vbeam + ((glyph - GLYPH_ZAP_OFF) & 0x03)];
-        else if (glyph >= GLYPH_EXPLODE_OFF && glyph < GLYPH_ZAP_OFF)
+        if (glyph_is_cmap_zap(glyph))
+            map_special = vultures_tilemap_misc[cmap];
+        else if (glyph_is_explosion(glyph))
             map_special = EXPTILEOFFSET + (glyph - GLYPH_EXPLODE_OFF);
-        else if (glyph_to_cmap(glyph) >= S_digbeam && glyph_to_cmap(glyph) <= S_ss4)
+        else if (cmap >= S_digbeam && cmap <= S_ss4)
             /* digbeam, camera flash, boomerang, magic resistance: these are not floor tiles ... */
-            map_special = vultures_tilemap_misc[glyph_to_cmap(glyph)];
+            map_special = vultures_tilemap_misc[cmap];
+        else if (cmap == S_poisoncloud)
+            map_special = V_MISC_STINKING_CLOUD;
 
         /* if the player is invisible and can't see himself, nethack does not print a
          * glyph for him; we need to insert it ourselves */
         if (x == u.ux && y == u.uy && !canseeself())
         {
-            vultures_map_glyph[y][x] = monnum_to_glyph(u.umonnum);
+            vultures_map_glyph[y][x] = monnum_to_glyph(u.umonnum, flags.female ? FEMALE : MALE);
             vultures_map_specialattr[y][x] = 0; /* you can't be your own pet */
             map_mon = V_MISC_PLAYER_INVIS;
         }
@@ -1034,21 +1082,21 @@ void vultures_print_glyph(winid window, XCHAR_P x, XCHAR_P y, int glyph)
         else if (glyph_is_monster(glyph))
         {
             /* we need special attributes, so that we can highlight the pet */
-            mapglyph(glyph, &character, &colour, &vultures_map_specialattr[y][x], x, y);
+            vultures_map_specialattr[y][x] = vultures_glyph_attributes(glyph, x, y);
 
             map_mon =  vultures_monster_to_tile(glyph_to_mon(glyph), x, y);
         }
         /* handle invisible monsters */
         else if (glyph_is_invisible(glyph))
         {
-            mapglyph(glyph, &character, &colour, &vultures_map_specialattr[y][x], x, y);
+            vultures_map_specialattr[y][x] = vultures_glyph_attributes(glyph, x, y);
             map_mon = V_MISC_INVISIBLE_MONSTER;
         }
         /* handle monsters you are warned of */
         else if (glyph_is_warning(glyph))
         {
             map_mon = V_MISC_WARNLEV_1 + glyph_to_warning(glyph);
-            mapglyph(glyph, &character, &colour, &vultures_map_specialattr[y][x], x, y);
+            vultures_map_specialattr[y][x] = vultures_glyph_attributes(glyph, x, y);
         }
         /* however they may be temporarily obscured by magic effects... */
         else if (map_special == V_TILE_NONE)
@@ -1060,7 +1108,7 @@ void vultures_print_glyph(winid window, XCHAR_P x, XCHAR_P y, int glyph)
             /* glyph_to_obj(obj_to_glyph(foo)) looks like nonsense, but is actually an elegant
              * way of handling hallucination, especially the complicated matter of hallucinated
              * corpses... */
-            map_obj = vultures_object_to_tile(glyph_to_obj(obj_to_glyph( obj)), x, y, NULL);
+            map_obj = vultures_object_to_tile(glyph_to_obj(obj_to_glyph(obj, rn2_on_display_rng)), x, y, NULL);
         }
         /* just to make things interesting, the above does not handle thrown/kicked objects... */
         else if (glyph_is_object(glyph))
@@ -1073,8 +1121,7 @@ void vultures_print_glyph(winid window, XCHAR_P x, XCHAR_P y, int glyph)
         /* traps that are not covered by lava and have been seen */
         if ((trap = t_at(x,y)) && !covers_traps(x,y) && trap->tseen)
         {
-            /* what_trap handles hallucination */
-            map_trap = vultures_tilemap_misc[what_trap(trap->ttyp) + S_arrow_trap - 1];
+            map_trap = vultures_tilemap_misc[trap_to_defsym(trap->ttyp)];
         }
         else
             map_trap = V_TILE_NONE;
@@ -1082,36 +1129,36 @@ void vultures_print_glyph(winid window, XCHAR_P x, XCHAR_P y, int glyph)
         /* handle furniture: altars, stairs,...
          * furniture is separated out from walls and floors, so that it can be used on any
          * type of floor, rather than producing a discolored blob*/
-        if (glyph_to_cmap(glyph) >= S_upstair && glyph_to_cmap(glyph) <= S_fountain)
+        if (cmap >= S_upstair && cmap <= S_fountain)
         {
             /* this is a mimic pretending to be part of the dungeon */
-            map_furniture = vultures_tilemap_misc[glyph_to_cmap(glyph)];
+            map_furniture = vultures_tilemap_misc[cmap];
             map_back = V_TILE_FLOOR_COBBLESTONE;
         }
-        else if (IS_FURNITURE(level.locations[x][y].typ))
+        else if (IS_FURNITURE(levl[x][y].typ))
         {
-            map_furniture = vultures_tilemap_misc[glyph_to_cmap(back_to_glyph(x,y))];
+            map_furniture = vultures_tilemap_misc[vultures_glyph_to_cmap(back_to_glyph(x,y))];
             /* furniture is only found in rooms, so set the background type */
             map_back = V_TILE_FLOOR_COBBLESTONE;
         }
-        else if (glyph_to_cmap(glyph) >= S_ndoor && glyph_to_cmap(glyph) <= S_tree)
+        else if (cmap >= S_ndoor && cmap <= S_tree)
         {
             /* this is a mimic pretending to be part of the dungeon */
-            map_furniture = vultures_tilemap_misc[glyph_to_cmap(glyph)];
+            map_furniture = vultures_tilemap_misc[cmap];
             map_back = V_TILE_FLOOR_ROUGH;
         }
-        else if (V_EXTRA_FURNITURE(level.locations[x][y].typ))
+        else if (V_EXTRA_FURNITURE(levl[x][y].typ))
         {
             /* this stuff is not furniture, but we need to draw it at the same time,
              * so we pack it in with the furniture ...*/
-            map_furniture = vultures_tilemap_misc[glyph_to_cmap(back_to_glyph(x,y))];
+            map_furniture = vultures_tilemap_misc[vultures_glyph_to_cmap(back_to_glyph(x,y))];
             map_back = V_TILE_FLOOR_ROUGH;
         }
         else
         {
             map_furniture = V_TILE_NONE;
-            map_back = vultures_tilemap_misc[glyph_to_cmap(back_to_glyph(x,y))];
-            if (map_special == V_TILE_NONE && glyph_to_cmap(glyph) == S_cloud && back_to_glyph(x,y) != glyph)
+            map_back = vultures_tilemap_misc[vultures_glyph_to_cmap(back_to_glyph(x,y))];
+            if (map_special == V_TILE_NONE && cmap == S_cloud && back_to_glyph(x,y) != glyph)
                 map_special = V_MISC_STINKING_CLOUD;
         }
 
@@ -1133,19 +1180,19 @@ void vultures_print_glyph(winid window, XCHAR_P x, XCHAR_P y, int glyph)
         /* monsters */
         if (glyph_is_monster(glyph))
         {
-            mapglyph(glyph, &character, &colour, &vultures_map_specialattr[y][x], x, y);
+            vultures_map_specialattr[y][x] = vultures_glyph_attributes(glyph, x, y);
 
             map_mon = vultures_monster_to_tile(glyph_to_mon(glyph), x, y);
 
             /* if seen telepathically in an unexplored area, it might not have a floor */
-            if (map_back == V_MISC_UNMAPPED_AREA && level.locations[x][y].typ != STONE)
+            if (map_back == V_MISC_UNMAPPED_AREA && levl[x][y].typ != STONE)
                 map_back = V_MISC_FLOOR_NOT_VISIBLE;
         }
 
         /* handle invisible monsters */
         else if (glyph_is_invisible(glyph))
         {
-            mapglyph(glyph, &character, &colour, &vultures_map_specialattr[y][x], x, y);
+            vultures_map_specialattr[y][x] = vultures_glyph_attributes(glyph, x, y);
             map_mon = V_MISC_INVISIBLE_MONSTER;
         }
 
@@ -1153,7 +1200,7 @@ void vultures_print_glyph(winid window, XCHAR_P x, XCHAR_P y, int glyph)
         else if (glyph_is_warning(glyph))
         {
             map_mon = V_MISC_WARNLEV_1 + glyph_to_warning(glyph);
-            if (map_back == V_MISC_UNMAPPED_AREA && level.locations[x][y].typ != STONE)
+            if (map_back == V_MISC_UNMAPPED_AREA && levl[x][y].typ != STONE)
                 map_back = V_MISC_FLOOR_NOT_VISIBLE;
         }
 
@@ -1161,74 +1208,74 @@ void vultures_print_glyph(winid window, XCHAR_P x, XCHAR_P y, int glyph)
         else if (glyph_is_object(glyph))
         {
             map_obj = vultures_object_to_tile(glyph_to_obj(glyph), x, y, NULL);
-            if (map_back == V_MISC_UNMAPPED_AREA && level.locations[x][y].typ != STONE)
+            if (map_back == V_MISC_UNMAPPED_AREA && levl[x][y].typ != STONE)
                 map_back = V_MISC_FLOOR_NOT_VISIBLE;
         }
 
         /* traps are not seen magically (I think?), so this only triggers when loading a level */
         else if (glyph_is_trap(glyph))
         {
-            map_trap = vultures_tilemap_misc[glyph_to_cmap(glyph)];
+            map_trap = vultures_tilemap_misc[cmap];
             if (map_back == V_MISC_UNMAPPED_AREA)
                 map_back = V_MISC_FLOOR_NOT_VISIBLE;
         }
 	
-        else if (glyph_is_cmap(glyph))
+        else if (cmap < MAXPCHARS)
         {
             /* Nethack shows us the cmaps, therefore there are no traps or objects here */
             map_obj = V_TILE_NONE;
             map_trap = V_TILE_NONE;
 
             /* IS_FURNITURE() may be true while the cmap is S_stone for dark rooms  */
-            if (IS_FURNITURE(level.locations[x][y].typ) && glyph_to_cmap(glyph) != S_stone)
+            if (IS_FURNITURE(levl[x][y].typ) && cmap != S_stone)
             {
-                map_furniture = vultures_tilemap_misc[glyph_to_cmap(glyph)];
+                map_furniture = vultures_tilemap_misc[cmap];
                 map_back = V_TILE_FLOOR_COBBLESTONE;
             }
-            else if (V_EXTRA_FURNITURE(level.locations[x][y].typ) && glyph_to_cmap(glyph) != S_stone)
+            else if (V_EXTRA_FURNITURE(levl[x][y].typ) && cmap != S_stone)
             {
                 /* V_EXTRA_FURNITURE = doors, drawbridges, iron bars
                  * that stuff is not furniture, but we need to draw it at the same time,
                  * so we pack it in with the furniture ...*/
-                map_furniture = vultures_tilemap_misc[glyph_to_cmap(back_to_glyph(x,y))];
+                map_furniture = vultures_tilemap_misc[vultures_glyph_to_cmap(back_to_glyph(x,y))];
                 map_back = V_TILE_FLOOR_ROUGH;
             }
             else
             {
                 map_furniture = V_TILE_NONE;
-                map_back = vultures_tilemap_misc[glyph_to_cmap(glyph)];
+                map_back = vultures_tilemap_misc[cmap];
             }
         }
 
         /* When a save is restored, we are shown a number of glyphs for objects, traps, etc
          * whose background we actually know and can display, even though we can't physically see it*/
-        if (level.locations[x][y].seenv != 0 && map_back == V_MISC_FLOOR_NOT_VISIBLE)
+        if (levl[x][y].seenv != 0 && map_back == V_MISC_FLOOR_NOT_VISIBLE)
         {
-            if (IS_FURNITURE(level.locations[x][y].typ))
+            if (IS_FURNITURE(levl[x][y].typ))
             {
-                map_furniture = vultures_tilemap_misc[glyph_to_cmap(back_to_glyph(x,y))];
+                map_furniture = vultures_tilemap_misc[vultures_glyph_to_cmap(back_to_glyph(x,y))];
                 /* furniture is only found in rooms, so set the background type */
                 map_back = V_TILE_FLOOR_COBBLESTONE;
             }
-            else if (V_EXTRA_FURNITURE(level.locations[x][y].typ))
+            else if (V_EXTRA_FURNITURE(levl[x][y].typ))
             {
                 /* this stuff is not furniture, but we need to draw it at the same time,
                  * so we pack it in with the furniture ...*/
-                map_furniture = vultures_tilemap_misc[glyph_to_cmap(back_to_glyph(x,y))];
+                map_furniture = vultures_tilemap_misc[vultures_glyph_to_cmap(back_to_glyph(x,y))];
                 map_back = V_TILE_FLOOR_ROUGH;
             }
             else
             {
                 map_furniture = V_TILE_NONE;
-                map_back = vultures_tilemap_misc[glyph_to_cmap(back_to_glyph(x,y))];
+                map_back = vultures_tilemap_misc[vultures_glyph_to_cmap(back_to_glyph(x,y))];
             }
         }
 
         /* handle unlit room tiles; until now we were assuming them to be lit; whereas tiles
          * converted via vultures_tilemap_misc are currently V_TILE_NONE */
-        if ( ((!level.locations[x][y].waslit) && map_back == V_TILE_FLOOR_COBBLESTONE) ||
-           (level.locations[x][y].typ == ROOM && map_back == V_MISC_UNMAPPED_AREA &&
-           level.locations[x][y].seenv))
+        if ( ((!levl[x][y].waslit) && map_back == V_TILE_FLOOR_COBBLESTONE) ||
+           (levl[x][y].typ == ROOM && map_back == V_MISC_UNMAPPED_AREA &&
+           levl[x][y].seenv))
         {
             map_back = V_TILE_FLOOR_COBBLESTONE;
             vultures_map_tile_is_dark[y][x] = 2;
@@ -1243,11 +1290,11 @@ void vultures_print_glyph(winid window, XCHAR_P x, XCHAR_P y, int glyph)
 
     /* fix drawbriges, so they don't start in the middle of the moat when they're open */
     /* horizontal drawbridges */
-    if (level.locations[x][y].typ == 22 &&
-       level.locations[x-1][y].typ == DRAWBRIDGE_DOWN && level.locations[x-1][y].seenv)
+    if (levl[x][y].typ == DOOR &&
+       levl[x-1][y].typ == DRAWBRIDGE_DOWN && levl[x-1][y].seenv)
     {
         map_furniture = V_MISC_HODBRIDGE;
-        switch (level.locations[x][y].drawbridgemask & DB_UNDER)
+        switch (levl[x][y].drawbridgemask & DB_UNDER)
         {
             case DB_MOAT:  
                 vultures_set_map_data(vultures_map_back, x-1, y, vultures_tilemap_misc[S_pool], force_update);
@@ -1269,11 +1316,11 @@ void vultures_print_glyph(winid window, XCHAR_P x, XCHAR_P y, int glyph)
 
 
     /* vertical drawbridges */
-    if (level.locations[x][y].typ == 22 &&
-       level.locations[x][y-1].typ == DRAWBRIDGE_DOWN && level.locations[x][y-1].seenv)
+    if (levl[x][y].typ == DOOR &&
+       levl[x][y-1].typ == DRAWBRIDGE_DOWN && levl[x][y-1].seenv)
     {
         map_furniture = V_MISC_VODBRIDGE;
-        switch (level.locations[x][y].drawbridgemask & DB_UNDER)
+        switch (levl[x][y].drawbridgemask & DB_UNDER)
         {
             case DB_MOAT:
                 vultures_set_map_data(vultures_map_back, x, y-1, vultures_tilemap_misc[S_pool], force_update);
@@ -1333,16 +1380,16 @@ static void vultures_init_floor_decors(int num_decors)
     int i, j, k;
     int lx, ly;
 
-    if (!nroom)
+    if (!svn.nroom)
         return; /* the level doesn't have distinct rooms, so do nothing */
 
-    /* after putting a decor in room roomno, we calculate (roomno + 5) modulo nroom.
-     * (nroom is the global containing the number of rooms on the level) */
+    /* after putting a decor in room roomno, we calculate (roomno + 5) modulo svn.nroom.
+     * (svn.nroom is the global containing the number of rooms on the level) */
     int roomno = 0;
     /* when roomno wraps we also add wrapadd, to ensure that a different bunch of rooms gets the next few decorations
      * this will distibute decorations seemingly at random but repeatably throughout the level
      * (rooms are sorted from left to right, so a step of 1 would leave most decorations on the left side)*/
-    int wrapadd = (nroom % 5) ? 0 : 1;
+    int wrapadd = (svn.nroom % 5) ? 0 : 1;
 
     /* if placing a decor fails, try at most retries other rooms */
     int retries;
@@ -1365,9 +1412,9 @@ static void vultures_init_floor_decors(int num_decors)
     }
 
     /* init room indices */
-    for (i = 0; i < nroom; i++)
-        for (j = rooms[i].ly; j <= rooms[i].hy; j++)
-            memset(&vultures_room_indices[j][rooms[i].lx], (i+1), (rooms[i].hx-rooms[i].lx+1));
+    for (i = 0; i < svn.nroom; i++)
+        for (j = svr.rooms[i].ly; j <= svr.rooms[i].hy; j++)
+            memset(&vultures_room_indices[j][svr.rooms[i].lx], (i+1), (svr.rooms[i].hx-svr.rooms[i].lx+1));
 
     /* do no more if we're on the rogue level or in the mines, because decors there look dumb */
 #ifdef REINCARNATION
@@ -1380,7 +1427,7 @@ static void vultures_init_floor_decors(int num_decors)
 
     for (i = 0; i < num_decors; i++)
     {
-        retries = nroom;
+        retries = svn.nroom;
         placed = 0;
         switch (roomno % 3)
         {
@@ -1394,18 +1441,18 @@ static void vultures_init_floor_decors(int num_decors)
 
         while (retries-- && !placed)
         {
-            lx = rooms[roomno].lx;
-            ly = rooms[roomno].ly;
-            while (ly <= rooms[roomno].hy && (old_deco = (vultures_map_deco[ly][lx] >> 4)) != 0)
+            lx = svr.rooms[roomno].lx;
+            ly = svr.rooms[roomno].ly;
+            while (ly <= svr.rooms[roomno].hy && (old_deco = (vultures_map_deco[ly][lx] >> 4)) != 0)
             {
-                while (lx <= rooms[roomno].hx && (old_deco2 = (vultures_map_deco[ly][lx] >> 4)) != 0)
+                while (lx <= svr.rooms[roomno].hx && (old_deco2 = (vultures_map_deco[ly][lx] >> 4)) != 0)
                     lx += floorstyles[old_deco2-1].x;
                 ly += floorstyles[old_deco-1].y;
-                lx = rooms[roomno].lx;
+                lx = svr.rooms[roomno].lx;
             }
 
-            if ((rooms[roomno].hx - lx + 1) >= deco_width &&
-                (rooms[roomno].hy - ly + 1) >= deco_height)
+            if ((svr.rooms[roomno].hx - lx + 1) >= deco_width &&
+                (svr.rooms[roomno].hy - ly + 1) >= deco_height)
             {
                 placed = 1;
                 for (j=0; j<deco_height; j++)
@@ -1419,38 +1466,38 @@ static void vultures_init_floor_decors(int num_decors)
             break;
 
         roomno += 5;
-        if (roomno > nroom)
-            roomno = (roomno % nroom) + wrapadd;
+        if (roomno > svn.nroom)
+            roomno = (roomno % svn.nroom) + wrapadd;
     }
 
     /* centre the decorations in the rooms, as the previous code always plces them in the top corner*/
-    for (i = 0; i < nroom; i++)
+    for (i = 0; i < svn.nroom; i++)
     {
-        lx = rooms[i].lx;
-        ly = rooms[i].ly;
+        lx = svr.rooms[i].lx;
+        ly = svr.rooms[i].ly;
 
-        while (vultures_map_deco[ly][lx] != 0 && lx <= rooms[i].hx)
+        while (vultures_map_deco[ly][lx] != 0 && lx <= svr.rooms[i].hx)
             lx++;
 
-        deco_width = lx - rooms[i].lx;
-        lx = rooms[i].lx;
+        deco_width = lx - svr.rooms[i].lx;
+        lx = svr.rooms[i].lx;
 
-        while (vultures_map_deco[ly][lx] != 0 && ly <= rooms[i].hy)
+        while (vultures_map_deco[ly][lx] != 0 && ly <= svr.rooms[i].hy)
             ly++;
 
-        deco_height = ly - rooms[i].ly;
-        xoffset = (int)((rooms[i].lx + rooms[i].hx + 1)/2.0 - deco_width/2.0);
-        yoffset = (int)((rooms[i].ly + rooms[i].hy + 1)/2.0 - deco_height/2.0);
+        deco_height = ly - svr.rooms[i].ly;
+        xoffset = (int)((svr.rooms[i].lx + svr.rooms[i].hx + 1)/2.0 - deco_width/2.0);
+        yoffset = (int)((svr.rooms[i].ly + svr.rooms[i].hy + 1)/2.0 - deco_height/2.0);
 
         for (j = deco_height-1; j >= 0; j--)
             for (k = deco_width-1; k >= 0; k--)
-                vultures_map_deco[yoffset + j][xoffset + k] = vultures_map_deco[rooms[i].ly + j][rooms[i].lx + k];
+                vultures_map_deco[yoffset + j][xoffset + k] = vultures_map_deco[svr.rooms[i].ly + j][svr.rooms[i].lx + k];
 
-        for (j = rooms[i].ly; j < yoffset; j++)
-            memset(&vultures_map_deco[j][rooms[i].lx], 0, (rooms[i].hx-rooms[i].lx+1));
+        for (j = svr.rooms[i].ly; j < yoffset; j++)
+            memset(&vultures_map_deco[j][svr.rooms[i].lx], 0, (svr.rooms[i].hx-svr.rooms[i].lx+1));
 
-        for (j = rooms[i].ly; j <= rooms[i].hy; j++)
-            memset(&vultures_map_deco[j][rooms[i].lx], 0, (xoffset - rooms[i].lx));
+        for (j = svr.rooms[i].ly; j <= svr.rooms[i].hy; j++)
+            memset(&vultures_map_deco[j][svr.rooms[i].lx], 0, (xoffset - svr.rooms[i].lx));
     }
 }
 
@@ -1460,7 +1507,7 @@ static void vultures_get_wall_tiles(int y, int x)
 {
     int style;
 
-    if (!level.locations[x][y].seenv)
+    if (!levl[x][y].seenv)
         return;
 
     /* x - 1: west wall  */
@@ -1584,15 +1631,15 @@ static void vultures_get_floor_edges(int y, int x)
 static int vultures_get_room_index(int x, int y)
 {
     int rindex;
-    if (nroom == 0) /* maze levels */
+    if (svn.nroom == 0) /* maze levels */
         return u.uz.dlevel;
 
     if (In_mines(&u.uz)) /* The mines are a patchwork dungeon otherwise :( */
-        return (u.uz.dlevel + nroom); /* cleverly prevent a repetitive sequence :P */
+        return (u.uz.dlevel + svn.nroom); /* cleverly prevent a repetitive sequence :P */
 
     rindex = vultures_room_indices[y][x];
     if (!rindex)
-        return (u.uz.dlevel + nroom);
+        return (u.uz.dlevel + svn.nroom);
 
     return rindex;
 }
@@ -1729,7 +1776,7 @@ char * vultures_map_square_description(point target, int include_seen)
         lookat(target.x, target.y, look_buf, monbuf);
         
         n_objs = 0;
-        obj = level.objects[target.x][target.y];
+        obj = svl.level.objects[target.x][target.y];
         while(obj)
         {
             n_objs++;
@@ -1858,7 +1905,7 @@ int vultures_get_map_action(point mappos)
     /* default action for adjacent squares (nonadjacent squares were handled further up)*/
     /* if the square contains an object and there is no monster ther, use trvel after all
      * to suppress the messegebox listing the objects */
-    if (vultures_map_obj[mappos.y][mappos.x] && !level.monsters[mappos.x][mappos.y])
+    if (vultures_map_obj[mappos.y][mappos.x] && !svl.level.monsters[mappos.x][mappos.y])
         return V_ACTION_TRAVEL;
 
     if (u.ux != mappos.x || u.uy != mappos.y)
@@ -1900,7 +1947,7 @@ int vultures_get_map_contextmenu(point mappos)
 
         /* do a minimum check to leave turn undead out for those who _definitely_ can't do it */
 #ifdef VULTURESEYE
-        if (Role_if(PM_PRIEST) || Role_if(PM_KNIGHT) ||
+        if (Role_if(PM_CLERIC) || Role_if(PM_KNIGHT) ||
 #else /* VULTURESCLAW */
         if (tech_known(T_TURN_UNDEAD) ||
 #endif
@@ -2191,9 +2238,9 @@ int vultures_object_to_tile(int obj_id, int x, int y, struct obj *in_obj)
     else
     {
         if (x >= 0)
-            obj = level.objects[x][y];
+            obj = svl.level.objects[x][y];
         else
-            obj = invent;
+            obj = gi.invent;
 
         while (obj && !(obj->otyp == obj_id && (x >= 0 || obj->invlet == y)))
             obj = (x >= 0) ? obj->nexthere : obj->nobj;
@@ -2333,7 +2380,7 @@ int vultures_obfuscate_object(int obj_id)
 
 
 /* returns the tile for a given monster id */
-static int vultures_monster_to_tile(int mon_id, XCHAR_P x, XCHAR_P y)
+static int vultures_monster_to_tile(int mon_id, coordxy x, coordxy y)
 {
     if (Invis && u.ux == x && u.uy == y)
         return V_MISC_PLAYER_INVIS;
@@ -2380,8 +2427,8 @@ static int vultures_monster_to_tile(int mon_id, XCHAR_P x, XCHAR_P y)
             case PM_VIOLET_FUNGUS :
                 return V_MISC_ROGUE_LEVEL_F;
 
-            case PM_GNOME : case PM_GNOME_LORD :
-            case PM_GNOMISH_WIZARD : case PM_GNOME_KING :
+            case PM_GNOME : case PM_GNOME_LEADER :
+            case PM_GNOMISH_WIZARD : case PM_GNOME_RULER :
                 return V_MISC_ROGUE_LEVEL_G;
 
             case PM_GIANT : case PM_STONE_GIANT :
@@ -2418,8 +2465,8 @@ static int vultures_monster_to_tile(int mon_id, XCHAR_P x, XCHAR_P y)
             case PM_GOLDEN_NAGA : case PM_GUARDIAN_NAGA :
                 return V_MISC_ROGUE_LEVEL_N;
 
-            case PM_OGRE : case PM_OGRE_LORD :
-            case PM_OGRE_KING :
+            case PM_OGRE : case PM_OGRE_LEADER :
+            case PM_OGRE_TYRANT :
                 return V_MISC_ROGUE_LEVEL_O;
 
             case PM_GRAY_OOZE : case PM_BROWN_PUDDING :
@@ -2445,7 +2492,7 @@ static int vultures_monster_to_tile(int mon_id, XCHAR_P x, XCHAR_P y)
             case PM_UMBER_HULK :
                 return V_MISC_ROGUE_LEVEL_U;
 
-            case PM_VAMPIRE : case PM_VAMPIRE_LORD :
+            case PM_VAMPIRE : case PM_VAMPIRE_LEADER :
                 return V_MISC_ROGUE_LEVEL_V;
 
             case PM_BARROW_WIGHT : case PM_WRAITH :
@@ -2482,7 +2529,7 @@ static int vultures_monster_to_tile(int mon_id, XCHAR_P x, XCHAR_P y)
         return MONSTER_TO_VTILE(u.umonnum);
 
     /* we have different tiles for priests depending on their alignment */
-    if (mon_id == PM_ALIGNED_PRIEST)
+    if (mon_id == PM_ALIGNED_CLERIC)
     {
         register struct monst *mtmp = m_at(x, y);
 

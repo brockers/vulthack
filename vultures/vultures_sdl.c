@@ -28,7 +28,6 @@
 #include "vultures_tile.h"
 #include "vultures_map.h"
 
-#include "date.h"
 
 
 /* Definitions */
@@ -527,7 +526,7 @@ void vultures_enter_graphics_mode()
     /*  SDL_SetEventFilter(FilterEvents); */
     /* Enable key repeat */
     SDL_EnableKeyRepeat(SDL_DEFAULT_REPEAT_DELAY, SDL_DEFAULT_REPEAT_INTERVAL);  
-    SDL_WM_SetCaption(VERSION_ID,NULL);
+    SDL_WM_SetCaption(vultures_version_id(),NULL);
 
     if (vultures_opts.fullscreen)
         vultures_screen = SDL_SetVideoMode(vultures_opts.width, vultures_opts.height, 32,

@@ -13,14 +13,12 @@
 #include "vultures_gfl.h"
 #include "vultures_txt.h"
 #include "vultures_init.h"
-#include "vultures_nhplayerselection.h"
 #include "vultures_main.h"
 #include "vultures_sound.h"
 #include "vultures_mou.h"
 #include "vultures_tile.h"
 #include "vultures_opt.h"
 
-#include "date.h" /* this is in <variant>/include it's needed for VERSION_ID */
 
 /*----------------------------
  * constants
@@ -69,9 +67,9 @@ void vultures_show_logo_screen(void)
             /* TODO Stretch this image fullscreen */
             vultures_put_img((vultures_screen->w - logo->w) / 2, (vultures_screen->h - logo->h) / 2, logo);
 
-            vultures_put_text_shadow( V_FONT_INTRO, VERSION_ID ,vultures_screen,
-                    (vultures_screen->w - vultures_text_length( V_FONT_INTRO, VERSION_ID )) / 2,
-                    (vultures_screen->h - logo->h) / 2 + logo->h - ( vultures_text_height( V_FONT_INTRO, VERSION_ID) ),
+            vultures_put_text_shadow( V_FONT_INTRO, vultures_version_id() ,vultures_screen,
+                    (vultures_screen->w - vultures_text_length( V_FONT_INTRO, vultures_version_id() )) / 2,
+                    (vultures_screen->h - logo->h) / 2 + logo->h - ( vultures_text_height( V_FONT_INTRO, vultures_version_id()) ),
                     V_COLOR_INTRO_TEXT, V_COLOR_BACKGROUND);
 
             vultures_fade_in(0.5);
@@ -104,7 +102,10 @@ void vultures_player_selection(void)
 
     vultures_fade_in(0.2);
 
-    vultures_player_selection_internal();
+    /* the core asks for role, race, gender and alignment with ordinary
+     * menus; it returns 0 if the player chose to quit there */
+    if (!genl_player_setup(0))
+        vultures_bail(NULL);
 
     /* Success! Show introduction. */
     vultures_fade_out(0.2);
@@ -130,10 +131,12 @@ void vultures_askname(void)
         /* Player pressed ESC during the name query, so quit the game */
         vultures_bail(NULL);
 
-    strncpy(plname, inputbuffer, 32);
+    strncpy(svp.plname, inputbuffer, PL_NSIZ - 1);
+    svp.plname[PL_NSIZ - 1] = '\0';
+    (void) mungspaces(svp.plname);
 
     /* do not fade out if user didn't enter anything, we will come back here */
-    if (plname[0])
+    if (svp.plname[0])
         vultures_fade_out(0.2);
 }
 

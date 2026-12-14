@@ -28,6 +28,7 @@
 #define OOM(do_exit) vultures_oom(do_exit, __FILE__, __LINE__)
 
 extern char *vultures_basename(const char *filename);
+extern const char *vultures_version_id(void);
 extern char *vultures_make_filename(const char *subdir1, const char *subdir2, const char *name);
 extern void vultures_init_gamepath(void);
 

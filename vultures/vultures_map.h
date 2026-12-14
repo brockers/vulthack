@@ -91,7 +91,7 @@ extern char * vultures_map_square_description(point target, int include_seen);
 extern int vultures_draw_level(struct window * win);
 extern int vultures_draw_map(struct window * win);
 extern int vultures_draw_minimap(struct window * win);
-extern void vultures_print_glyph(winid, XCHAR_P, XCHAR_P, int);
+extern void vultures_print_glyph(winid, coordxy, coordxy, const glyph_info *, const glyph_info *);
 extern int vultures_object_to_tile(int mon_id, int x, int y, struct obj *in_obj);
 extern int vultures_obfuscate_object(int obj_id);
 

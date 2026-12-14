@@ -14,6 +14,7 @@
 #include "vultures_sdl.h"
 #include "vultures_gen.h"
 #include "vultures_opt.h"
+#include "vultures_version.h"
 
 /* Remove/undefine this to have all log messages end up in stderr */
 #define V_LOG_FILENAME "vultures_log.txt"
@@ -27,6 +28,20 @@ char vultures_game_path[1024];
 /*--------------------------------------------------------------------------
 General functions
 --------------------------------------------------------------------------*/
+
+/* the name and version of the game, for the title screen and window title */
+const char *vultures_version_id(void)
+{
+    static char id[BUFSZ + 64];
+    char nhversion[BUFSZ];
+
+    if (!id[0])
+        snprintf(id, sizeof(id), "%s %s", getversionstring(nhversion, sizeof(nhversion)),
+                 VULTURES_SUB_ID);
+
+    return id;
+}
+
 
 char *vultures_basename(const char *filename)
 {
@@ -200,7 +215,7 @@ void vultures_write_log_va(int msgtype, const char *file, int line, const char *
                 "ERROR");
     }
     if (msgtype == V_LOG_NETHACK)
-        fprintf(f ? : stderr, "[%s]: ", hname ? hname : "NetHack");
+        fprintf(f ? : stderr, "[%s]: ", gh.hname ? gh.hname : "NetHack");
     vfprintf(f ? : stderr, logmessage, args);
     if (f) fclose(f);
 }

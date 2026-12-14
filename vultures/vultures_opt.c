@@ -438,84 +438,84 @@ int vultures_iface_opts(void)
 
     /* create a menu window */
     winid = vultures_create_nhwindow(NHW_MENU);
-    vultures_start_menu(winid);
+    vultures_start_menu(winid, MENU_BEHAVE_STANDARD);
     
     str = malloc(256);
 
     any.a_int = V_IOMID_RECENTER;
     sprintf(str, "Recenter after movement\t[%s]", vultures_opts.recenter ? "yes" : "no");
-    vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, FALSE);
 
     any.a_int = V_IOMID_PLAY_MUSIC;
     sprintf(str, "Play music\t[%s]", vultures_opts.play_music ? "yes" : "no");
-    vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, FALSE);
 
     any.a_int = V_IOMID_PLAY_EFFECTS;
     sprintf(str, "Play effects\t[%s]", vultures_opts.play_effects ? "yes" : "no");
-    vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, FALSE);
 
     any.a_int = V_IOMID_WALL_STYLE;
     sprintf(str, "Wall style\t[%s]", (vultures_opts.wall_style == V_WALL_DISPLAY_STYLE_FULL) ?
                  "full" : "half-height");
-    vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, FALSE);
 
     any.a_int = V_IOMID_WALL_OPACITY;
     sprintf(str, "Wall opacity\t[%01.1f]", vultures_opts.wall_opacity);
-    vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, FALSE);
 
     any.a_int = V_IOMID_WIDTH;
     sprintf(str, "Width\t[%d]", vultures_opts.width);
-    vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, FALSE);
 
     any.a_int = V_IOMID_HEIGHT;
     sprintf(str, "Height\t[%d]", vultures_opts.height);
-    vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, FALSE);
 
     any.a_int = V_IOMID_FULLSCREEN;
     sprintf(str, "Fullscreen mode\t[%s]", vultures_opts.fullscreen ? "yes" : "no");
-    vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, FALSE);
 
     any.a_int = V_IOMID_HELPTB;
     sprintf(str, "Show helpbar\t[%s]", vultures_opts.show_helptb ? "yes" : "no");
-    vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, FALSE);
 
     any.a_int = V_IOMID_ACTIONTB;
     sprintf(str, "Show actionbar\t[%s]", vultures_opts.show_actiontb ? "yes" : "no");
-    vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, FALSE);
 
     any.a_int = V_IOMID_MINIMAP;
     sprintf(str, "Show minimap\t[%s]", vultures_opts.show_minimap ? "yes" : "no");
-    vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, FALSE);
 
     any.a_int = V_IOMID_USESTANDARDINVENTORY;
     sprintf(str, "Use plain inventory\t[%s]", vultures_opts.use_standard_inventory ? "yes" : "no");
-    vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, FALSE);
 
     any.a_int = V_IOMID_USESTANDARDOBJMENUS;
     sprintf(str, "Use plain object menus\t[%s]", vultures_opts.use_standard_object_menus ? "yes" : "no");
-    vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, FALSE);
 
     any.a_int = V_IOMID_MESSAGELINES;
     sprintf(str, "Message lines\t[%d]", vultures_opts.messagelines);
-    vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, FALSE);
 
     any.a_int = V_IOMID_KEYROTATION;
     sprintf(str, "Disable key rotation\t[%s]", vultures_opts.no_key_translation ? "yes" : "no");
-    vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, FALSE);
 
     any.a_int = V_IOMID_HIGHLIGHT_CURSOR_SQUARE;
     sprintf(str, "Highlight under the cursor\t[%s]", vultures_opts.highlight_cursor_square ? "yes" : "no");
-    vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, FALSE);
 
     any.a_int = V_IOMID_DEBUG;
     sprintf(str, "Run-time debugging\t[%s]", vultures_opts.debug ? "yes" : "no");
-    vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, MENU_UNSELECTED);
+    vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, FALSE);
 
     for (i = 0; i < 6; i++)
     {
         any.a_int = V_IOMID_MACROS + i;
         sprintf(str, "F%d macro\t[%s]", i+1, vultures_opts.macro[i]);
-        vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, MENU_UNSELECTED);
+        vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, str, FALSE);
     }
 
     /* display the menu and get the user's selection */
@@ -548,13 +548,13 @@ int vultures_iface_opts(void)
 
             case V_IOMID_WALL_STYLE:
                 winid = vultures_create_nhwindow(NHW_MENU);
-                vultures_start_menu(winid);
+                vultures_start_menu(winid, MENU_BEHAVE_STANDARD);
 
                 any.a_int = V_WALL_DISPLAY_STYLE_FULL+1;
-                vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, "full", MENU_UNSELECTED);
+                vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, "full", FALSE);
 
                 any.a_int = V_WALL_DISPLAY_STYLE_HALF_HEIGHT+1;
-                vultures_add_menu(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, "half-height", MENU_UNSELECTED);
+                vultures_add_menu_item(winid, NO_GLYPH, &any, 0, 0, ATR_BOLD, "half-height", FALSE);
 
                 vultures_end_menu(winid, "Wall style");
                 num_selected_sub = vultures_select_menu(winid, PICK_ONE, &selected_sub);
