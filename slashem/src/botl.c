@@ -224,9 +224,9 @@ botl_player()
 			mbot[k] += 'A' - 'a';
 		    k++;
 		}
-	Sprintf(eos(nb), mbot);
+	Sprintf(eos(nb), "%s", mbot);
 	} else
-	Sprintf(eos(nb), rank());
+	Sprintf(eos(nb), "%s", rank());
     return player;
 }
 

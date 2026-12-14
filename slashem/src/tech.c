@@ -735,7 +735,7 @@ int tech_no;
 		    healup(techlev(tech_no) * 4, 0, FALSE, FALSE);
 		    t_timeout = 3000;
 		} else
-		    pline(nothing_happens);
+		    pline("%s", nothing_happens);
 		break;
             case T_KIII:
 		You("scream \"KIIILLL!\"");
@@ -1098,7 +1098,7 @@ int tech_no;
 		break;
             case T_REVIVE: 
 		if (u.uswallow) {
-		    You(no_elbow_room);
+		    You("%s", no_elbow_room);
 		    return 0;
 		}
             	num = 100 - techlev(tech_no); /* WAC make this depend on mon? */
