@@ -567,6 +567,12 @@ whoami(void)
      * Note that we trust the user here; it is possible to play under
      * somebody else's name.
      */
+#ifdef VULTURES_GRAPHICS
+    /* Vulture asks for the character's name in a window of its own
+       instead of assuming the login name */
+    if (WINDOWPORT(vultures))
+        return FALSE;
+#endif
     if (!*svp.plname) {
         register const char *s;
 

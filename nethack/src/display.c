@@ -2042,6 +2042,12 @@ show_glyph(coordxy x, coordxy y, int glyph)
         || gg.gbuf[y][x].glyphinfo.gm.sym.color != glyphinfo.gm.sym.color
         || gg.gbuf[y][x].glyphinfo.gm.tileidx != glyphinfo.gm.tileidx
 #endif
+#ifdef VULTURES_GRAPHICS
+        /* Vulture draws what lies beneath the topmost glyph too, so it must
+           be told about a location even when that glyph has not changed:
+           when a monster picks up the object it stands on, for example */
+        || WINDOWPORT(vultures)
+#endif
         || iflags.use_background_glyph) {
         gg.gbuf[y][x].glyphinfo.glyph = glyph;
         gg.gbuf[y][x].gnew = 1;

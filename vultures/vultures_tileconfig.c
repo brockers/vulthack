@@ -14,6 +14,7 @@ typedef struct {
     char *filename;
     int ptr_type, ptr_num;
     int hs_x, hs_y;
+    int is_set; /* the config has an entry for this tile */
 } tmp_tile;
 
 
@@ -201,7 +202,10 @@ static char *miscnames[MISCTILECOUNT] = {
     [V_MISC_WARNLEV_6 - MISCTILEOFFSET] = "WARNLEV_6",
     [V_MISC_INVISIBLE_MONSTER - MISCTILEOFFSET] = "INVISIBLE_MONSTER",
     [V_MISC_STINKING_CLOUD - MISCTILEOFFSET] = "STINKING_CLOUD",
-    [V_MISC_TOILET - MISCTILEOFFSET] = "TOILET"
+    [V_MISC_TOILET - MISCTILEOFFSET] = "TOILET",
+    [V_MISC_CAVEWOMAN - MISCTILEOFFSET] = "CAVEWOMAN",
+    [V_MISC_PRIESTESS - MISCTILEOFFSET] = "PRIESTESS",
+    [V_MISC_SUCCUBUS - MISCTILEOFFSET] = "SUCCUBUS"
 };
 
 char *cursornames[V_CURSOR_MAX] = {
@@ -295,7 +299,7 @@ void vultures_parse_tileconf(FILE *fp, struct gametiles **gt_ptr)
                 gametiles[tilenum].hs_y = tmp_gametiles[i][j].hs_y;
             }
             /* redirect to another tile */
-            else if (tmp_gametiles[i][j].ptr_type != 0 || tmp_gametiles[i][j].ptr_num != 0)
+            else if (tmp_gametiles[i][j].is_set && !tmp_gametiles[i][j].filename)
             {
                 gametiles[tilenum].filename = NULL;
                 gametiles[tilenum].ptr = typeoffset[tmp_gametiles[i][j].ptr_type] + tmp_gametiles[i][j].ptr_num;
@@ -303,10 +307,12 @@ void vultures_parse_tileconf(FILE *fp, struct gametiles **gt_ptr)
                 gametiles[tilenum].hs_y = 0;
             }
             /* use default tile */
-            else if (!tmp_gametiles[i][j].filename &&
-                      tmp_gametiles[i][j].ptr_type == 0 &&
-                      tmp_gametiles[i][j].ptr_num == 0)
+            else
             {
+                /* statues and figurines of most monsters have always used the default */
+                if (i == TT_OBJECT || i == TT_OBJICON || i == TT_MONSTER || vultures_opts.debug)
+                    vultures_write_log(V_LOG_NOTE, NULL, 0, "Tile config: no tile for %s.%s, using the default\n",
+                                       typenames[i], tilenames[i][j]);
                 gametiles[tilenum].ptr = typeoffset[deftiles[i].ptr_type] + deftiles[i].ptr_num;
                 gametiles[tilenum].hs_x = deftiles[i].hs_x;
                 gametiles[tilenum].hs_y = deftiles[i].hs_y;
@@ -486,6 +492,10 @@ int vultures_get_tile_index(int type, char * name, int allow_expand)
 
             tilenames[type][index] = strdup(name);
         }
+        else if (vultures_opts.debug)
+            /* expected: Vulture's Eye and Vulture's Claw share one config */
+            vultures_write_log(V_LOG_NOTE, NULL, 0, "Tile config: %s.%s is not something this game has\n",
+                               typenames[type], name);
     }
 
     return index;
@@ -504,6 +514,7 @@ void vultures_add_tile(int tiletype, char *tilename, char *filename, int xoffset
     tmp_gametiles[tiletype][tilenum].ptr_num = -1;
     tmp_gametiles[tiletype][tilenum].hs_x = xoffset;
     tmp_gametiles[tiletype][tilenum].hs_y = yoffset;
+    tmp_gametiles[tiletype][tilenum].is_set = 1;
 }
 
 
@@ -534,6 +545,7 @@ void vultures_redirect_tile(int tiletype, char *tilename, int redir_tiletype, ch
         tmp_gametiles[tiletype][src].ptr_num = dst;
         tmp_gametiles[tiletype][src].hs_x = 0;
         tmp_gametiles[tiletype][src].hs_y = 0;
+        tmp_gametiles[tiletype][src].is_set = 1;
     }
 }
 

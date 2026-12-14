@@ -73,6 +73,8 @@ extern char * vultures_get_color_string(void);
 extern void vultures_bail(const char *mesg);
 
 
-extern int vultures_whatis_active;
+/* true while the game is asking for a map position (look, travel, teleport):
+ * the game keeps the cursor's column, never 0, in gg.getposx for that long */
+#define vultures_whatis_active (gg.getposx != 0)
 
 #endif /* _vultures_main_h */

@@ -202,7 +202,7 @@ static int vultures_get_wall_decor(int floortype, int wally, int wallx, int floo
 static int vultures_get_floor_decor(int floorstyle, int floory, int floorx);
 static void vultures_clear_floor_edges(int y, int x);
 static void vultures_get_wall_tiles(int y, int x);
-static int vultures_monster_to_tile(int mon_id, coordxy x, coordxy y);
+static int vultures_monster_to_tile(int mon_id, int female, coordxy x, coordxy y);
 static char vultures_mappos_to_dirkey(point mappos);
 static void vultures_clear_walls(int y, int x);
 static void vultures_build_tilemap(void);
@@ -1084,7 +1084,8 @@ static void vultures_print_glyph_internal(winid window, coordxy x, coordxy y, in
             /* we need special attributes, so that we can highlight the pet */
             vultures_map_specialattr[y][x] = vultures_glyph_attributes(glyph, x, y);
 
-            map_mon =  vultures_monster_to_tile(glyph_to_mon(glyph), x, y);
+            map_mon = vultures_monster_to_tile(glyph_to_mon(glyph),
+                                               (vultures_map_specialattr[y][x] & MG_FEMALE) != 0, x, y);
         }
         /* handle invisible monsters */
         else if (glyph_is_invisible(glyph))
@@ -1182,7 +1183,8 @@ static void vultures_print_glyph_internal(winid window, coordxy x, coordxy y, in
         {
             vultures_map_specialattr[y][x] = vultures_glyph_attributes(glyph, x, y);
 
-            map_mon = vultures_monster_to_tile(glyph_to_mon(glyph), x, y);
+            map_mon = vultures_monster_to_tile(glyph_to_mon(glyph),
+                                               (vultures_map_specialattr[y][x] & MG_FEMALE) != 0, x, y);
 
             /* if seen telepathically in an unexplored area, it might not have a floor */
             if (map_back == V_MISC_UNMAPPED_AREA && levl[x][y].typ != STONE)
@@ -2380,7 +2382,7 @@ int vultures_obfuscate_object(int obj_id)
 
 
 /* returns the tile for a given monster id */
-static int vultures_monster_to_tile(int mon_id, coordxy x, coordxy y)
+static int vultures_monster_to_tile(int mon_id, int female, coordxy x, coordxy y)
 {
     if (Invis && u.ux == x && u.uy == y)
         return V_MISC_PLAYER_INVIS;
@@ -2525,13 +2527,17 @@ static int vultures_monster_to_tile(int mon_id, coordxy x, coordxy y)
     }
 #endif
     /* aleaxes are angelic doppelgangers and always look like the player */
-    if (mon_id == PM_ALEAX)
-        return MONSTER_TO_VTILE(u.umonnum);
+    if (mon_id == PM_ALEAX && u.umonnum != PM_ALEAX)
+        return vultures_monster_to_tile(u.umonnum, flags.female, x, y);
 
     /* we have different tiles for priests depending on their alignment */
     if (mon_id == PM_ALIGNED_CLERIC)
     {
         register struct monst *mtmp = m_at(x, y);
+
+        /* what is drawn may be a memory or a mimic, not a priest standing there */
+        if (!mtmp || !mtmp->ispriest || !has_epri(mtmp))
+            return V_MISC_UNALIGNED_PRIEST;
 
         switch (EPRI(mtmp)->shralign)
         {
@@ -2539,6 +2545,17 @@ static int vultures_monster_to_tile(int mon_id, coordxy x, coordxy y)
             case A_CHAOTIC: return V_MISC_CHAOTIC_PRIEST;
             case A_NEUTRAL: return V_MISC_NEUTRAL_PRIEST;
             default:        return V_MISC_UNALIGNED_PRIEST;
+        }
+    }
+
+    /* one monster stands for both sexes of these; the female has her own tile */
+    if (female)
+    {
+        switch (mon_id)
+        {
+            case PM_CAVE_DWELLER:  return V_MISC_CAVEWOMAN;
+            case PM_CLERIC:        return V_MISC_PRIESTESS;
+            case PM_AMOROUS_DEMON: return V_MISC_SUCCUBUS;
         }
     }
 

@@ -120,7 +120,6 @@ struct window_procs vultures_procs = {
 };
 
 
-int vultures_whatis_active = 0;
 
 static int vultures_stop_travelling = 0;
 static int vultures_find_menu_accelerator(char *used_accelerators);
@@ -844,6 +843,11 @@ int vultures_nh_poskey(coordxy *x, coordxy *y, int *mod)
 
     *x = result.x;
     *y = result.y;
+
+    /* 0 tells the game that a map position was clicked; it then wants
+     * to know which button did it */
+    if (!result.num)
+        *mod = CLICK_1;
 
     return result.num;
 }
