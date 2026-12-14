@@ -1,20 +1,17 @@
-/*	SCCS Id: @(#)micro.h	3.4	1990/02/22	*/
-/* micro.h - function declarations for various microcomputers */
+/* NetHack 5.0	micro.h	$NHDT-Date: 1596498546 2020/08/03 23:49:06 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.12 $ */
+/*      Copyright (c) 2015 by Kenneth Lorber              */
 /* NetHack may be freely redistributed.  See license for details. */
+
+/* micro.h - function declarations for various microcomputers */
 
 #ifndef MICRO_H
 #define MICRO_H
 
-extern const char *alllevels, *allbones;
-extern char levels[], bones[], permbones[], hackdir[];
-
-extern int ramdisk;
-
 #ifndef C
-#define C(c)	(0x1f & (c))
+#define C(c) (0x1f & (c))
 #endif
 #ifndef M
-#define M(c)	(((char)0x80) | (c))
+#define M(c) (((char) 0x80) | (c))
 #endif
 #define ABORT C('a')
 
