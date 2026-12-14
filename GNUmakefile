@@ -28,6 +28,7 @@ SHA256 = sha256sum
 help:
 	@echo "to build NetHack in your home directory: $(MAKE) nethack-home"
 	@echo "to run the unit tests:                   $(MAKE) test"
+	@echo "to play the game from scripts:           $(MAKE) smoke"
 
 install:
 	@echo "Nothing to do for 'install'"
@@ -38,6 +39,12 @@ home: nethack-home
 # logic; they need a C compiler and nothing else (see vultures/tests)
 test check:
 	$(MAKE) -C vultures/tests check
+
+# play the whole game from scripts under a virtual display, in a copy built
+# with the sanitizers; needs everything a real build needs, and Xvfb and
+# xdotool (see vultures/tests/smoke).  "make smoke SCENARIOS=20-move" runs one.
+smoke:
+	sh vultures/tests/smoke/smoke.sh $(SCENARIOS)
 
 # build the game and install it into testdir/; this needs everything a
 # real build needs

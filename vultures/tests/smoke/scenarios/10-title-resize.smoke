@@ -1,0 +1,29 @@
+# The window is resized while the title screen is up, before the interface
+# has any windows.  This crashed once.
+#
+# The window is only ever made smaller here.  Making it larger than it
+# started corrupts memory inside the system's SDL and Mesa libraries under
+# Xvfb when the program exits; a ten-line SDL program does the same, so
+# that is not this game's bug, and it would fail every run.
+start
+sleep 3
+resize 900 650
+sleep 1
+resize 800 600
+sleep 1
+shot title
+begin
+shot game
+
+# and again with the game's windows there
+resize 700 560
+sleep 1
+shot smaller
+key i
+sleep 1
+key Escape
+key S
+sleep 1
+key y
+exit 0
+saved

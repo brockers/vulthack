@@ -1,0 +1,46 @@
+# A game is saved, restored, and then quit through to the end.
+start
+begin
+key s
+key S
+sleep 1
+key y
+exit 0
+saved
+
+start
+begin
+refute Unknown command
+shot restored
+
+# quit, through the extended command menu
+key numbersign
+sleep 1
+key q
+sleep 2
+shot quit1
+key y
+sleep 1
+shot quit2
+key n
+sleep 1
+key n
+sleep 1
+shot quit3
+key n
+sleep 1
+key n
+sleep 1
+shot quit4
+key Return
+sleep 1
+shot quit5
+key Return
+sleep 1
+key Return
+sleep 1
+shot quit6
+key Return
+sleep 1
+key Return
+exit 0

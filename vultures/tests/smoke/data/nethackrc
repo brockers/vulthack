@@ -1,0 +1,9 @@
+# Options for the scripted test run.
+OPTIONS=name:Smoke,role:Valkyrie,race:human,gender:female,align:neutral
+OPTIONS=pettype:none,!tips,!legacy,!tutorial,!autopickup
+OPTIONS=number_pad:0,runmode:teleport,!timed_delay
+
+# Wizard-mode commands the scenarios need, on keys that are easy to send.
+# The interface shows extended commands as a menu, which is awkward to script.
+BIND={:wizloaddes
+BIND=&:wizloadlua

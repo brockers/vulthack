@@ -1,0 +1,49 @@
+# The interface's menus and dialogs open and close.
+start -D
+begin
+level vsmoke_level
+hero 40 10
+
+# pick up the apple, one square west ("y", see 20-move)
+key y
+key comma
+sleep 1
+shot pickup
+wait apple
+
+key i
+sleep 1
+shot inventory
+key Escape
+sleep 1
+
+key D
+sleep 1
+shot drop
+key Escape
+key Escape
+sleep 1
+
+key numbersign
+sleep 1
+shot extended
+key Escape
+sleep 1
+
+key O
+sleep 1
+shot options
+key Escape
+sleep 1
+
+key ctrl+p
+sleep 1
+shot history
+key Escape
+sleep 1
+
+hero 39 10
+key S
+sleep 1
+key y
+exit 0

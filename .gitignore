@@ -9,6 +9,7 @@
 # Vulture's interface build directories
 /vultures/build_n/
 /vultures/tests/build/
+/vultures/tests/smoke/build/
 
 # Makefiles copied into place from sys/unix by the top-level Makefile
 # (the top-level Makefile itself is tracked)

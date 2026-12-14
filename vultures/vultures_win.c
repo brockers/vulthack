@@ -19,6 +19,7 @@
 #include "vultures_tile.h"
 #include "vultures_opt.h"
 #include "vultures_gfl.h"
+#include "vultures_gen.h"
 
 
 #define ROOTWIN vultures_get_window(0)
@@ -2442,6 +2443,11 @@ int vultures_intersects_invalid(struct window * win)
 
 void vultures_messages_add(const char * str)
 {
+    /* with the debug option on, the log gets a transcript of the game's
+     * messages; the scripted test run (tests/smoke) reads it */
+    if (vultures_opts.debug)
+        vultures_write_log(V_LOG_NOTE, NULL, 0, "message: %s\n", str);
+
     if (!vultures_messages_buf)
     {
         /* init if necessary */

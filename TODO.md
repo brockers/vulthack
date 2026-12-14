@@ -82,7 +82,23 @@ game linked in.
   passing the turn in would free it.
 - `vultures_translate_key` and `vultures_make_filename` are small pure
   functions in files that otherwise need SDL or the game.
-- A scripted run of the whole game under a virtual display (start, resize
-  on the title screen, click to travel, look, inventory, save, restore,
-  quit) would catch crashes that unit tests cannot.  It needs Xvfb and
-  xdotool in the build container.
+
+### The scripted run (`make smoke`)
+
+`make smoke` plays the game from scripts under a virtual display; see
+`vultures/tests/smoke/README`.  Things it does not do yet:
+
+- It cannot use NetHack's own fuzz tester (`#debugfuzzer`), which plays
+  random keys and would be a good crash finder.  The fuzzer feeds keys to
+  the game's core, but the interface's own menus and dialogs wait for a
+  real key, so it stops at the first one, usually the extended-command
+  menu.  The menu, text-entry and yes/no code in `vultures_main.c` would
+  have to pick an answer themselves while `iflags.debug_fuzzer` is set.
+- It does not compare pictures.  Screenshots are kept for a person to look
+  at, but a wrong tile or a misplaced window passes.
+- It does not cover dying (the tombstone), shops, Sokoban, the Mines, the
+  quest, or sound.
+- Making the window larger is left out, because under Xvfb that corrupts
+  memory inside the system's SDL and Mesa libraries when the program exits
+  (a ten-line SDL 1.2 program does the same).  It would be worth knowing
+  whether the same happens on a real display.

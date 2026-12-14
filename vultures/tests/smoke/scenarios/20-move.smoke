@@ -1,0 +1,44 @@
+# Moving by keyboard and by clicking on the map.
+#
+# The interface turns the movement keys to suit the tilted map, so that a
+# key moves the hero the way it points on the screen: "l" goes right on the
+# screen, which is north-east on the map.
+start -D
+begin
+level vsmoke_level
+hero 40 10
+
+# right twice (+1,-1 each), then down (+1,+1)
+key l
+key l
+key j
+hero 43 9
+# left (-1,+1), then up (-1,-1)
+key h
+key k
+hero 41 9
+# the diagonals of the screen are the straight lines of the map
+key b
+hero 41 10
+key y
+hero 40 10
+key n
+key u
+hero 41 9
+key y
+key b
+hero 40 10
+
+# a click on a distant square travels there
+click 4 0
+hero 44 10
+click -3 -2
+hero 41 8
+click -1 2
+hero 40 10
+shot back
+
+key S
+sleep 1
+key y
+exit 0

@@ -1,0 +1,31 @@
+# Looking at things: with the key, and through the right-click menu.
+start -D
+begin
+level vsmoke_level
+hero 40 10
+
+# the look command, answered with a click on the newt
+key semicolon
+sleep 1
+click 2 2
+wait newt
+shot look
+
+# and on bare floor
+key semicolon
+sleep 1
+click -3 1
+wait floor of a room
+
+# the right-click menu on the newt's square
+rclick 2 2
+sleep 1
+shot menu
+key Escape
+sleep 1
+
+hero 40 10
+key S
+sleep 1
+key y
+exit 0

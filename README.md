@@ -28,6 +28,7 @@ to version 2.2.0 and has been removed.  It is still in the git history.
 |---|---|
 | Unit tests | `gcc` `make` |
 | Unit tests with sanitizers | `libasan` `libubsan` |
+| Scripted play (`make smoke`) | everything below, the two above, and `xorg-x11-server-Xvfb` `xdotool` `ImageMagick` |
 | Building the game | `bison` `flex` `SDL-devel` `SDL_mixer-devel` `SDL_image-devel` `SDL_ttf-devel` `libpng-devel` `ncurses-devel` `groff` |
 
 On Fedora:
@@ -58,6 +59,21 @@ AddressSanitizer and UndefinedBehaviorSanitizer when `libasan` and
 `TODO.md` lists what it would take to test more.
 
 `make test-build` was `make test` before version 3.0.
+
+    make smoke                      # play the game from scripts
+    make smoke SCENARIOS=20-move    # one scenario
+
+`make smoke` builds a copy of the game with the sanitizers on and plays
+it under a virtual display (Xvfb), sending keys and clicks from the scripts
+in `vultures/tests/smoke/scenarios/`: the title screen, moving by key and
+by click, looking, menus, save and restore, quitting, wizard mode.  A run
+fails if the game crashes or hangs, if a sanitizer reports an error, if the
+game prints "Unknown command" or reports a bug of its own, or if a check in
+a script fails, such as the hero not being where a click should have sent
+her.  The first run builds everything and takes several minutes; after
+that a run takes about two.  Output and screenshots are left in
+`vultures/tests/smoke/build/out/`.  See `vultures/tests/smoke/README` for
+how to write a scenario.
 
 ### Packaging
 

@@ -1,0 +1,33 @@
+# Wizard mode: more of the map, another level, new things.
+start -D
+begin
+
+key ctrl+f
+sleep 2
+shot mapped
+
+key ctrl+v
+sleep 1
+type 4
+key Return
+sleep 2
+shot level4
+
+key ctrl+w
+sleep 1
+type 2 blessed globs of green slime
+key Return
+sleep 2
+shot wish
+
+key ctrl+g
+sleep 1
+type baby gold dragon
+key Return
+sleep 2
+shot monster
+
+key S
+sleep 1
+key y
+exit 0
