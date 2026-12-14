@@ -587,7 +587,9 @@ boolean reconfig;
 	(Stunned ? RAW_STAT_STUNNED : 0) |
 	(Hallucination ? RAW_STAT_HALLUCINATION : 0) |
 	(Slimed ? RAW_STAT_SLIMED : 0)), flgs);
+#if 0 /* This doesn't look like it is used */
     (*raw_handler)(reconfig, rv - botl_raw_values, botl_raw_values);
+#endif
 }
 
 void bot_reconfig()
