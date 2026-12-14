@@ -141,6 +141,12 @@
 #endif
 #endif
 
+#ifdef VULTURES_GRAPHICS /* Vulture isometric graphics interface (SDL) */
+#ifndef DEFAULT_WINDOW_SYS
+#define DEFAULT_WINDOW_SYS "vultures"
+#endif
+#endif
+
 #ifdef SHIM_GRAPHICS
 #ifndef DEFAULT_WINDOW_SYS
 #define DEFAULT_WINDOW_SYS "shim"
