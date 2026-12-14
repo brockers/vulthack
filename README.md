@@ -28,24 +28,48 @@ tile configuration in `vultures/gamedata/`.
 Saved games and bones files written by Vulture's Eye 2.x (NetHack 3.4.3)
 cannot be loaded by Vulture's Eye 3.x.
 
-## Building Vulture's Eye
+## Building and testing
 
-You need a C compiler, make, bison, flex, and the development files for
-SDL 1.2 (or sdl12-compat), SDL_mixer, SDL_ttf, libpng and ncurses.  The
+### What you need
+
+| For | Packages (Fedora names) |
+|---|---|
+| Unit tests | `gcc` `make` |
+| Unit tests with sanitizers | `libasan` `libubsan` |
+| Building the games | `bison` `flex` `SDL-devel` `SDL_mixer-devel` `SDL_image-devel` `SDL_ttf-devel` `libpng-devel` `ncurses-devel` `groff` |
+
+On Fedora:
+
+    sudo dnf install gcc make libasan libubsan bison flex groff \
+        SDL-devel SDL_mixer-devel SDL_image-devel SDL_ttf-devel \
+        libpng-devel ncurses-devel
+
+The games use SDL 1.2; `SDL-devel` may be supplied by sdl12-compat.  The
 Lua that NetHack 5.0 needs is included in `nethack/lib/`.
 
-    make nethack-home     # installs into ~/vultures
+### Build
 
-The game is set up by `nethack/sys/unix/hints/linux-vultures`; see the
-comments in that file for the variables a packager can set.
+    make home             # both games, installed into ~/vultures
+    make nethack-home     # Vulture's Eye only
+    make slashem-home     # Vulture's Claw only
 
-### Tests
+Then run `~/vultures/vultureseye` or `~/vultures/vulturesclaw`.
 
-    make check            # unit tests; needs only a C compiler
+### Test
 
-This runs the unit tests in `vultures/tests/`, which cover the parts of
-the interface that use neither SDL nor the game: reading `vultures.conf`,
-the bookkeeping of the interface's windows, and the arithmetic that maps
-squares to the screen.  `make test`, despite its name, only builds and
-installs both games into `testdir/`.  `TODO.md` lists what it would take
-to test more.
+    make test             # unit tests (also: make check)
+    make test-build       # build both games into ./testdir
+
+`make test` needs only the compiler.  It runs the tests in
+`vultures/tests/`, which cover the parts of the Vulture's Eye interface
+that use neither SDL nor the game.  The tests are built with
+AddressSanitizer and UndefinedBehaviorSanitizer when `libasan` and
+`libubsan` are installed, and say "without sanitizers" when they are not.
+`TODO.md` lists what it would take to test more.
+
+`make test-build` was `make test` before version 3.0.
+
+### Packaging
+
+Vulture's Eye is set up by `nethack/sys/unix/hints/linux-vultures`; see
+the comments in that file for the variables a packager can set.

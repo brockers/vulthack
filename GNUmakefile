@@ -37,18 +37,20 @@ install:
 
 home: nethack-home slashem-home
 
-test: test-$(OS)
+# unit tests for the parts of the Vulture's Eye interface that are plain
+# logic; they need a C compiler and nothing else (see vultures/tests)
+test check:
+	$(MAKE) -C vultures/tests check
 
-test-win32:
+# build both games and install them into testdir/; this needs everything a
+# real build needs
+test-build: test-build-$(OS)
+
+test-build-win32:
 	mingw-make-nethack.bat
 	mingw-make-slashem.bat
 
-test-unix: nethack-test slashem-test
-
-# unit tests for the parts of the Vulture's Eye interface that are plain
-# logic; they need a C compiler and nothing else (see vultures/tests)
-check:
-	$(MAKE) -C vultures/tests check
+test-build-unix: nethack-test slashem-test
 
 nethack-home: nethack/Makefile nethack/win/$(GAME)
 	@echo "Building and installing NetHack in "$(INSTPREFIX)/$(GAMENETHACK)dir

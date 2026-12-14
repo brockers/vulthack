@@ -2,7 +2,7 @@
 
 ## Unit testing the Vulture's Eye interface
 
-`make check` runs unit tests for the parts of the interface that are plain
+`make test` runs unit tests for the parts of the interface that are plain
 logic.  They live in `vultures/tests/` and need only a C compiler.  So far
 they cover three files that were split off for the purpose and that use
 neither SDL nor the game:
@@ -70,7 +70,7 @@ game linked in.
   map symbol in the game resolves to a tile, and a redirect to the first
   tile of a type is not taken for "no entry".
 - These tests need the build container (SDL headers, bison, flex), unlike
-  `make check`, so give them their own target.
+  `make test`, so give them their own target.
 
 ### Smaller things left over from step 1
 
