@@ -321,7 +321,7 @@ int vultures_eventh_level(struct window* handler, struct window* target,
                     return V_EVENT_HANDLED_FINAL;
 
 #if 0
-// #ifdef VULTURESEYE
+/* the main menu on Escape, disabled */
                 case SDLK_ESCAPE:
                     if (vultures_whatis_active) /* FIXME There are most certainly other places where this should be ignored */
                         break;

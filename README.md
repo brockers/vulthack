@@ -1,32 +1,24 @@
-# Vultures Eye / Vultures Claw
+# Vulture's Eye
 
-For all documentation relating to compliation
-and/or installation of Vultures, see the 
-vulture's home page:
+An isometric graphical interface for NetHack 5.0.0.
 
+This tree continues Vulture's Eye from the vultures project
+(git://github.com/clivecrous/vultures.git), whose home page was
 http://clivecrous.lighthouseapp.com/projects/11282/home
-
-For distribution specific build meta-data see
-the dist directory.
-
-For the latest source code clone the git repository:
-
-git clone git://github.com/clivecrous/vultures.git
-
 
 ## What is in this tree
 
-| Game           | Plays              | Interface sources      |
-|----------------|--------------------|------------------------|
-| Vulture's Eye  | NetHack 5.0.0      | `vultures/`            |
-| Vulture's Claw | Slash'EM 0.0.7E7F3 | `slashem/win/vultures/` |
-
-Each game has its own copy of the interface, because the two games no
-longer share a window interface.  They do share the artwork, sounds and
-tile configuration in `vultures/gamedata/`.
+| Directory | Contents |
+|---|---|
+| `nethack/` | NetHack 5.0.0, with the few changes the interface needs |
+| `vultures/` | the interface, its artwork, sounds and tile configuration |
+| `dist/` | packaging files from older releases; not maintained |
 
 Saved games and bones files written by Vulture's Eye 2.x (NetHack 3.4.3)
 cannot be loaded by Vulture's Eye 3.x.
+
+Vulture's Claw, the same interface for Slash'EM, was part of this tree up
+to version 2.2.0 and has been removed.  It is still in the git history.
 
 ## Building and testing
 
@@ -36,7 +28,7 @@ cannot be loaded by Vulture's Eye 3.x.
 |---|---|
 | Unit tests | `gcc` `make` |
 | Unit tests with sanitizers | `libasan` `libubsan` |
-| Building the games | `bison` `flex` `SDL-devel` `SDL_mixer-devel` `SDL_image-devel` `SDL_ttf-devel` `libpng-devel` `ncurses-devel` `groff` |
+| Building the game | `bison` `flex` `SDL-devel` `SDL_mixer-devel` `SDL_image-devel` `SDL_ttf-devel` `libpng-devel` `ncurses-devel` `groff` |
 
 On Fedora:
 
@@ -44,21 +36,19 @@ On Fedora:
         SDL-devel SDL_mixer-devel SDL_image-devel SDL_ttf-devel \
         libpng-devel ncurses-devel
 
-The games use SDL 1.2; `SDL-devel` may be supplied by sdl12-compat.  The
+The game uses SDL 1.2; `SDL-devel` may be supplied by sdl12-compat.  The
 Lua that NetHack 5.0 needs is included in `nethack/lib/`.
 
 ### Build
 
-    make home             # both games, installed into ~/vultures
-    make nethack-home     # Vulture's Eye only
-    make slashem-home     # Vulture's Claw only
+    make home             # installs into ~/vultures
 
-Then run `~/vultures/vultureseye` or `~/vultures/vulturesclaw`.
+Then run `~/vultures/vultureseye`.
 
 ### Test
 
     make test             # unit tests (also: make check)
-    make test-build       # build both games into ./testdir
+    make test-build       # build the game into ./testdir
 
 `make test` needs only the compiler.  It runs the tests in
 `vultures/tests/`, which cover the parts of the Vulture's Eye interface

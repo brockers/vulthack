@@ -14,9 +14,7 @@ neither SDL nor the game:
 | `vultures_util.c` | map square to pixel and back, rectangle overlap, menu letters |
 
 That is about 600 of the interface's 13,900 lines.  The two steps below
-would bring the logic that matters most under test.  Both apply to the
-copy in `vultures/` only; Vulture's Claw has its own frozen copy in
-`slashem/win/vultures/`.
+would bring the logic that matters most under test.
 
 ### Step 2: separate deciding from drawing in the map code
 

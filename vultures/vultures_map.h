@@ -20,12 +20,7 @@
 #define VULTURES_MAP_SYMBOL_WIDTH   7
 #define VULTURES_MAP_SYMBOL_HEIGHT 14
 
-#ifdef VULTURESEYE
-# define V_MAX_MAP_SYMBOLS (40*58)
-#endif
-#ifdef VULTURESCLAW
-# define V_MAX_MAP_SYMBOLS 40*36
-#endif
+#define V_MAX_MAP_SYMBOLS (40*58)
 
 /*
  * colors used to draw the mini-map

@@ -10,9 +10,7 @@
 GAME = vultures
 GAMEDEF = VULTURES
 NETHACK = eye
-SLASHEM = claw
 GAMENETHACK = $(GAME)$(NETHACK)
-GAMESLASHEM = $(GAME)$(SLASHEM)
 DATE := $(shell date +%Y%m%d%H%M%S)
 GITVERSION := $(shell git-rev-list --all -1)
 VERSION = snapshot-$(GITVERSION)-$(DATE)
@@ -29,28 +27,26 @@ SHA256 = sha256sum
 
 help:
 	@echo "to build NetHack in your home directory: $(MAKE) nethack-home"
-	@echo "to build Slashem in your home directory: $(MAKE) slashem-home"
-	@echo "to build * Both  in your home directory: $(MAKE) home"
+	@echo "to run the unit tests:                   $(MAKE) test"
 
 install:
 	@echo "Nothing to do for 'install'"
 
-home: nethack-home slashem-home
+home: nethack-home
 
 # unit tests for the parts of the Vulture's Eye interface that are plain
 # logic; they need a C compiler and nothing else (see vultures/tests)
 test check:
 	$(MAKE) -C vultures/tests check
 
-# build both games and install them into testdir/; this needs everything a
+# build the game and install it into testdir/; this needs everything a
 # real build needs
 test-build: test-build-$(OS)
 
 test-build-win32:
 	mingw-make-nethack.bat
-	mingw-make-slashem.bat
 
-test-build-unix: nethack-test slashem-test
+test-build-unix: nethack-test
 
 nethack-home: nethack/Makefile nethack/win/$(GAME)
 	@echo "Building and installing NetHack in "$(INSTPREFIX)/$(GAMENETHACK)dir
@@ -58,23 +54,8 @@ nethack-home: nethack/Makefile nethack/win/$(GAME)
 	@$(MAKE) PREFIX=$(INSTPREFIX) HACKDIR=$(INSTPREFIX)/$(GAMENETHACK)dir SHELLDIR=$(INSTPREFIX) \
 	         -C nethack install >/dev/null
 
-slashem-home: slashem/Makefile
-	@echo "Building and installing Slash'EM in "$(INSTPREFIX)/$(GAMESLASHEM)dir
-	@mkdir -p $(INSTPREFIX)/$(GAMESLASHEM)dir
-	@$(MAKE) PREFIX=$(INSTPREFIX) GAMEDIR=$(INSTPREFIX)/$(GAMESLASHEM)dir SHELLDIR=$(INSTPREFIX) \
-	         GAMEPERM=0755 CHOWN=true CHGRP=true -C slashem install >/dev/null
-
 $(TESTDIR):
 	@mkdir $(TESTDIR)
-
-slashem-test: slashem/Makefile $(TESTDIR)
-	@echo "Test building Slash'EM ..."
-	@mkdir -p $(TESTDIR)/slashem
-	@$(MAKE) PREFIX=$(TESTDIR)/slashem/ GAMEPERM=0755 CHOWN=true CHGRP=true -C slashem install >/dev/null
-nethack-test: nethack/Makefile nethack/win/$(GAME) $(TESTDIR)
-	@echo "Test building NetHack ..."
-	@mkdir -p $(TESTDIR)/nethack
-	@$(MAKE) PREFIX=$(TESTDIR)/nethack -C nethack install >/dev/null
 
 nethack/Makefile:
 	@echo "Setup NetHack build environment ..."
@@ -83,17 +64,11 @@ nethack/Makefile:
 nethack/win/$(GAME):
 	@cd nethack/win && ln -s ../../$(GAME)
 
-slashem/Makefile:
-	@echo "Setup Slash'EM build environment ..."
-	@cd slashem && sh sys/unix/setup.sh - >/dev/null
-
 clean:
 	-$(MAKE) -C nethack clean
-	-$(MAKE) -C slashem clean
 
 spotless:
 	-$(MAKE) -C nethack spotless
-	-$(MAKE) -C slashem spotless
 	-rm -rf dist/$(GAME)*
 	-rm -rf snapshot
 
@@ -104,28 +79,23 @@ snapshot: $(DISTDIR)/$(FULLNAME)-full.tar.gz
 
 distfiles_targz: \
 	$(DISTDIR)/$(FULLNAME)-full.tar.gz	\
-	$(DISTDIR)/$(FULLNAME)-$(NETHACK).tar.gz	\
-	$(DISTDIR)/$(FULLNAME)-$(SLASHEM).tar.gz
+	$(DISTDIR)/$(FULLNAME)-$(NETHACK).tar.gz
 
 distfiles_tarbz2: \
 	$(DISTDIR)/$(FULLNAME)-full.tar.bz2	\
-	$(DISTDIR)/$(FULLNAME)-$(NETHACK).tar.bz2	\
-	$(DISTDIR)/$(FULLNAME)-$(SLASHEM).tar.bz2
+	$(DISTDIR)/$(FULLNAME)-$(NETHACK).tar.bz2
 
 distfiles_zip: \
 	$(DISTDIR)/$(FULLNAME)-full.zip		\
-	$(DISTDIR)/$(FULLNAME)-$(NETHACK).zip		\
-	$(DISTDIR)/$(FULLNAME)-$(SLASHEM).zip
+	$(DISTDIR)/$(FULLNAME)-$(NETHACK).zip
 
 distfiles_7z: \
 	$(DISTDIR)/$(FULLNAME)-full.7z		\
-	$(DISTDIR)/$(FULLNAME)-$(NETHACK).7z		\
-	$(DISTDIR)/$(FULLNAME)-$(SLASHEM).7z
+	$(DISTDIR)/$(FULLNAME)-$(NETHACK).7z
 
 distfiles_unixbin:	\
 	$(DISTDIR)/Unix\ Installer/$(FULLNAME)-full_unix-$(RELEASE).bin.sh \
-	$(DISTDIR)/Unix\ Installer/$(FULLNAME)-$(NETHACK)_unix-$(RELEASE).bin.sh \
-	$(DISTDIR)/Unix\ Installer/$(FULLNAME)-$(SLASHEM)_unix-$(RELEASE).bin.sh
+	$(DISTDIR)/Unix\ Installer/$(FULLNAME)-$(NETHACK)_unix-$(RELEASE).bin.sh
 
 distfiles: distfiles_targz distfiles_tarbz2 distfiles_zip distfiles_7z distfiles_unixbin
 
@@ -139,11 +109,6 @@ $(DISTDIR)/$(FULLNAME)-$(NETHACK).tar.gz: $(DISTDIR)/$(FULLNAME)
 	cd $(DISTDIR); $(MD5) $(FULLNAME)-$(NETHACK).tar.gz > $(FULLNAME)-$(NETHACK).tar.gz.md5
 	cd $(DISTDIR); $(SHA256) $(FULLNAME)-$(NETHACK).tar.gz > $(FULLNAME)-$(NETHACK).tar.gz.sha256
 
-$(DISTDIR)/$(FULLNAME)-$(SLASHEM).tar.gz: $(DISTDIR)/$(FULLNAME)
-	cd $(DISTDIR); tar zcvfh $(FULLNAME)-$(SLASHEM).tar.gz $(FULLNAME)/slashem $(FULLNAME)/doc
-	cd $(DISTDIR); $(MD5) $(FULLNAME)-$(SLASHEM).tar.gz > $(FULLNAME)-$(SLASHEM).tar.gz.md5
-	cd $(DISTDIR); $(SHA256) $(FULLNAME)-$(SLASHEM).tar.gz > $(FULLNAME)-$(SLASHEM).tar.gz.sha256
-
 $(DISTDIR)/$(FULLNAME)-full.tar.bz2: $(DISTDIR)/$(FULLNAME)
 	cd $(DISTDIR); tar jcvf $(FULLNAME)-full.tar.bz2 $(FULLNAME)
 	cd $(DISTDIR); $(MD5) $(FULLNAME)-full.tar.bz2 > $(FULLNAME)-full.tar.bz2.md5
@@ -153,11 +118,6 @@ $(DISTDIR)/$(FULLNAME)-$(NETHACK).tar.bz2: $(DISTDIR)/$(FULLNAME)
 	cd $(DISTDIR); tar jcvfh $(FULLNAME)-$(NETHACK).tar.bz2 $(FULLNAME)/nethack $(FULLNAME)/doc
 	cd $(DISTDIR); $(MD5) $(FULLNAME)-$(NETHACK).tar.bz2 > $(FULLNAME)-$(NETHACK).tar.bz2.md5
 	cd $(DISTDIR); $(SHA256) $(FULLNAME)-$(NETHACK).tar.bz2 > $(FULLNAME)-$(NETHACK).tar.bz2.sha256
-
-$(DISTDIR)/$(FULLNAME)-$(SLASHEM).tar.bz2: $(DISTDIR)/$(FULLNAME)
-	cd $(DISTDIR); tar jcvfh $(FULLNAME)-$(SLASHEM).tar.bz2 $(FULLNAME)/slashem $(FULLNAME)/doc
-	cd $(DISTDIR); $(MD5) $(FULLNAME)-$(SLASHEM).tar.bz2 > $(FULLNAME)-$(SLASHEM).tar.bz2.md5
-	cd $(DISTDIR); $(SHA256) $(FULLNAME)-$(SLASHEM).tar.bz2 > $(FULLNAME)-$(SLASHEM).tar.bz2.sha256
 
 $(DISTDIR)/$(FULLNAME)-full.zip: $(DISTDIR)/$(FULLNAME)
 	cd $(DISTDIR); zip -y -r -9 $(FULLNAME)-full.zip $(FULLNAME)
@@ -169,11 +129,6 @@ $(DISTDIR)/$(FULLNAME)-$(NETHACK).zip: $(DISTDIR)/$(FULLNAME)
 	cd $(DISTDIR); $(MD5) $(FULLNAME)-$(NETHACK).zip > $(FULLNAME)-$(NETHACK).zip.md5
 	cd $(DISTDIR); $(SHA256) $(FULLNAME)-$(NETHACK).zip > $(FULLNAME)-$(NETHACK).zip.sha256
 
-$(DISTDIR)/$(FULLNAME)-$(SLASHEM).zip: $(DISTDIR)/$(FULLNAME)
-	cd $(DISTDIR); zip -r -9 $(FULLNAME)-$(SLASHEM).zip $(FULLNAME)/slashem $(FULLNAME)/doc
-	cd $(DISTDIR); $(MD5) $(FULLNAME)-$(SLASHEM).zip > $(FULLNAME)-$(SLASHEM).zip.md5
-	cd $(DISTDIR); $(SHA256) $(FULLNAME)-$(SLASHEM).zip > $(FULLNAME)-$(SLASHEM).zip.sha256
-
 $(DISTDIR)/$(FULLNAME)-full.7z: $(DISTDIR)/$(FULLNAME)
 	cd $(DISTDIR); 7z a -y -r -mx=9 $(FULLNAME)-full.7z $(FULLNAME)
 	cd $(DISTDIR); $(MD5) $(FULLNAME)-full.7z > $(FULLNAME)-full.7z.md5
@@ -184,11 +139,6 @@ $(DISTDIR)/$(FULLNAME)-$(NETHACK).7z: $(DISTDIR)/$(FULLNAME)
 	cd $(DISTDIR); $(MD5) $(FULLNAME)-$(NETHACK).7z > $(FULLNAME)-$(NETHACK).7z.md5
 	cd $(DISTDIR); $(SHA256) $(FULLNAME)-$(NETHACK).7z > $(FULLNAME)-$(NETHACK).7z.sha256
 
-$(DISTDIR)/$(FULLNAME)-$(SLASHEM).7z: $(DISTDIR)/$(FULLNAME)
-	cd $(DISTDIR); 7z a -y -r -mx=9 $(FULLNAME)-$(SLASHEM).7z $(FULLNAME)/slashem $(FULLNAME)/doc
-	cd $(DISTDIR); $(MD5) $(FULLNAME)-$(SLASHEM).7z > $(FULLNAME)-$(SLASHEM).7z.md5
-	cd $(DISTDIR); $(SHA256) $(FULLNAME)-$(SLASHEM).7z > $(FULLNAME)-$(SLASHEM).7z.sha256
-
 $(DISTDIR)/Unix\ Installer: $(DISTDIR)
 	mkdir $(DISTDIR)/Unix\ Installer
 
@@ -198,14 +148,9 @@ $(DISTDIR)/Unix\ Installer/$(FULLNAME)-full_unix-$(RELEASE).bin.sh: $(DISTDIR)/$
 	cd $(DISTDIR)/Unix\ Installer; $(SHA256) $(FULLNAME)-full_unix-$(RELEASE).bin.sh > $(FULLNAME)-full_unix-$(RELEASE).bin.sh.sha256
 
 $(DISTDIR)/Unix\ Installer/$(FULLNAME)-$(NETHACK)_unix-$(RELEASE).bin.sh: $(DISTDIR)/$(FULLNAME) $(DISTDIR)/Unix\ Installer
-	cd $(DISTDIR); mv $(FULLNAME)/slashem .slashem; makeself $(FULLNAME) Unix\ Installer/$(FULLNAME)-$(NETHACK)_unix-$(RELEASE).bin.sh $(FULLNAME) "make nethack-home"; mv .slashem $(FULLNAME)/slashem
+	cd $(DISTDIR); makeself $(FULLNAME) Unix\ Installer/$(FULLNAME)-$(NETHACK)_unix-$(RELEASE).bin.sh $(FULLNAME) "make nethack-home"
 	cd $(DISTDIR)/Unix\ Installer; $(MD5) $(FULLNAME)-$(NETHACK)_unix-$(RELEASE).bin.sh > $(FULLNAME)-$(NETHACK)_unix-$(RELEASE).bin.sh.md5
 	cd $(DISTDIR)/Unix\ Installer; $(SHA256) $(FULLNAME)-$(NETHACK)_unix-$(RELEASE).bin.sh > $(FULLNAME)-$(NETHACK)_unix-$(RELEASE).bin.sh.sha256
-
-$(DISTDIR)/Unix\ Installer/$(FULLNAME)-$(SLASHEM)_unix-$(RELEASE).bin.sh: $(DISTDIR)/$(FULLNAME) $(DISTDIR)/Unix\ Installer
-	cd $(DISTDIR); mv $(FULLNAME)/nethack .nethack; makeself $(FULLNAME) Unix\ Installer/$(FULLNAME)-$(SLASHEM)_unix-$(RELEASE).bin.sh $(FULLNAME) "make slashem-home"; mv .nethack $(FULLNAME)/nethack
-	cd $(DISTDIR)/Unix\ Installer; $(MD5) $(FULLNAME)-$(SLASHEM)_unix-$(RELEASE).bin.sh > $(FULLNAME)-$(SLASHEM)_unix-$(RELEASE).bin.sh.md5
-	cd $(DISTDIR)/Unix\ Installer; $(SHA256) $(FULLNAME)-$(SLASHEM)_unix-$(RELEASE).bin.sh > $(FULLNAME)-$(SLASHEM)_unix-$(RELEASE).bin.sh.sha256
 
 $(DISTDIR)/$(FULLNAME): $(DISTDIR)
 	git-submodule init
@@ -229,13 +174,3 @@ nethack-dmg:
 	@chmod +x dist/macosx/makedmg-nethack
 	@dist/macosx/makedmg-nethack $(TESTDIR)/nethack/games $(DMGDIR) dist/macosx $(VERSION) $(NETHACK) $(RELEASE)
 	@echo "dmg should now be located in $(DMGDIR)"
-	
-slashem-dmg:
-	@echo "Building slashem dmg"
-	@mkdir -p $(TESTDIR)/slashem $(DMGDIR)
-	@$(MAKE) PREFIX=$(TESTDIR)/slashem/ GAMEPERM=0755 CHOWN=true CHGRP=true -C slashem install >/dev/null
-	@chmod +x dist/macosx/makedmg-slashem
-	@dist/macosx/makedmg-slashem $(TESTDIR)/slashem/local $(DMGDIR) dist/macosx $(VERSION) $(SLASHEM) $(RELEASE)
-	@echo "dmg should now be located in $(DMGDIR)"
-
-

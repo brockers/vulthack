@@ -96,10 +96,6 @@ int vultures_map_highlight_objects = 0;
  * the core answers MAXPCHARS for a glyph that is none of them */
 static const int vultures_tilemap_misc[MAXPCHARS + 1] = {
     [MAXPCHARS] = V_TILE_NONE,
-#ifdef VULTURESCLAW
-    [S_toilet] = V_MISC_TOILET,
-#endif
-
     [S_stone] = V_MISC_UNMAPPED_AREA,
     [S_vwall] = V_TILE_WALL_GENERIC,
     [S_hwall] = V_TILE_WALL_GENERIC,
@@ -722,12 +718,8 @@ int vultures_draw_map(struct window * win)
     vultures_put_img(win->abs_x, win->abs_y, win->image);
 
     /* Draw the level name */
-#ifdef VULTURESCLAW
-    describe_level(txt->caption, TRUE);
-#else
     if (!describe_level(txt->caption, 0))
         sprintf(txt->caption, "%s, level %d ", svd.dungeons[u.uz.dnum].dname, depth(&u.uz));
-#endif
     txt->x = (win->w - vultures_text_length(V_FONT_HEADLINE, txt->caption)) / 2;
     txt->abs_x = win->abs_x + txt->x;
     txt->abs_y = win->abs_y + txt->y;
@@ -1929,11 +1921,7 @@ int vultures_get_map_contextmenu(point mappos)
         vultures_create_button(menu, "Sit", V_ACTION_SIT);
 
         /* do a minimum check to leave turn undead out for those who _definitely_ can't do it */
-#ifdef VULTURESEYE
         if (Role_if(PM_CLERIC) || Role_if(PM_KNIGHT) ||
-#else /* VULTURESCLAW */
-        if (tech_known(T_TURN_UNDEAD) ||
-#endif
             objects[SPE_TURN_UNDEAD].oc_name_known)
             vultures_create_button(menu, "Turn undead", V_ACTION_TURN_UNDEAD);
 

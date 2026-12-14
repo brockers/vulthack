@@ -17,8 +17,5 @@ home:
 nethack-home:
 	gmake nethack-home
 
-slashem-home:
-	gmake slashem-home
-
 distfiles:
 	gmake distfiles

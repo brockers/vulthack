@@ -493,7 +493,8 @@ int vultures_get_tile_index(int type, char * name, int allow_expand)
             tilenames[type][index] = strdup(name);
         }
         else if (vultures_opts.debug)
-            /* expected: Vulture's Eye and Vulture's Claw share one config */
+            /* expected: the config still has entries from Slash'EM and from
+             * older versions of NetHack */
             vultures_write_log(V_LOG_NOTE, NULL, 0, "Tile config: %s.%s is not something this game has\n",
                                typenames[type], name);
     }

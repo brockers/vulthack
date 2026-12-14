@@ -22,14 +22,8 @@
 /*
  * graphics files, without ".png" extension
  */
-#ifdef VULTURESEYE
 #define V_FILENAME_NETHACK_LOGO         "nh_ve_1"
 #define V_FILENAME_MAP_SYMBOLS          "nh_tiles"
-#endif
-#ifdef VULTURESCLAW
-#define V_FILENAME_NETHACK_LOGO         "se_vc_1"
-#define V_FILENAME_MAP_SYMBOLS          "se_tiles"
-#endif
 #define V_FILENAME_CHARACTER_GENERATION "chargen2"
 #define V_FILENAME_FONT                 "VeraSe.ttf"
 #define V_FILENAME_WINDOW_STYLE         "winelem"
