@@ -51,7 +51,7 @@ nethack-home: nethack/Makefile nethack/win/$(GAME)
 	@$(MAKE) PREFIX=$(INSTPREFIX) GAMEDIR=$(INSTPREFIX)/$(GAMENETHACK)dir SHELLDIR=$(INSTPREFIX) \
 	         GAMEPERM=0755 CHOWN=true CHGRP=true -C nethack install >/dev/null
 
-slashem-home: slashem/Makefile slashem/win/$(GAME)
+slashem-home: slashem/Makefile
 	@echo "Building and installing Slash'EM in "$(INSTPREFIX)/$(GAMESLASHEM)dir
 	@mkdir -p $(INSTPREFIX)/$(GAMESLASHEM)dir
 	@$(MAKE) PREFIX=$(INSTPREFIX) GAMEDIR=$(INSTPREFIX)/$(GAMESLASHEM)dir SHELLDIR=$(INSTPREFIX) \
@@ -60,7 +60,7 @@ slashem-home: slashem/Makefile slashem/win/$(GAME)
 $(TESTDIR):
 	@mkdir $(TESTDIR)
 
-slashem-test: slashem/Makefile slashem/win/$(GAME) $(TESTDIR)
+slashem-test: slashem/Makefile $(TESTDIR)
 	@echo "Test building Slash'EM ..."
 	@mkdir -p $(TESTDIR)/slashem
 	@$(MAKE) PREFIX=$(TESTDIR)/slashem/ GAMEPERM=0755 CHOWN=true CHGRP=true -C slashem install >/dev/null
@@ -79,9 +79,6 @@ nethack/win/$(GAME):
 slashem/Makefile:
 	@echo "Setup Slash'EM build environment ..."
 	@cd slashem && sh sys/unix/setup.sh - >/dev/null
-
-slashem/win/$(GAME):
-	@cd slashem/win && ln -s ../../$(GAME)
 
 clean:
 	-$(MAKE) -C nethack clean
@@ -214,7 +211,6 @@ $(DISTDIR)/$(FULLNAME): $(DISTDIR)
 	rm -rf $@/nethack/.git
 	echo "#define $(GAMEDEF)_PORT_VERSION \"$(VERSION)\"">$@/$(GAME)/$(GAME)version.h
 	ln -s ../../$(GAME) $@/nethack/win/$(GAME)
-	ln -s ../../$(GAME) $@/slashem/win/$(GAME)
 
 $(DISTDIR):
 	mkdir -p $(DISTDIR)

@@ -8,7 +8,7 @@
 
 # Vulture's interface build directories
 /vultures/build_n/
-/vultures/build_s/
+/slashem/win/vultures/build_s/
 
 # Makefiles copied into place from sys/unix by the top-level Makefile
 # (the top-level Makefile itself is tracked)
