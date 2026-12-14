@@ -115,7 +115,7 @@ struct window * vultures_create_window_internal(int nh_type, struct window * par
         parent = ROOTWIN;
 
     /* find an id for the new window */
-    while (vultures_windows[winid] && winid < windowcount_max)
+    while (winid < windowcount_max && vultures_windows[winid])
         winid++;
 
     if (winid == windowcount_max)
@@ -379,6 +379,8 @@ void vultures_cleanup_windows(void)
 
     free(ROOTWIN);
     free(vultures_windows);
+    vultures_windows = NULL;
+    windowcount_max = 0;
 }
 
 
@@ -386,6 +388,11 @@ void vultures_cleanup_windows(void)
 /* encapsulate the vultures_windows array, so that it doesn't need to be global */
 struct window * vultures_get_window(int winid)
 {
+    /* there are no windows at all while the logo is shown, and none again
+     * once the interface has shut down */
+    if (winid < 0 || winid >= windowcount_max)
+        return NULL;
+
     return vultures_windows[winid];
 }
 
@@ -2756,11 +2763,17 @@ void vultures_win_resize(int width, int height)
 
     current = topwin = vultures_get_window(0);
 
+    /* the window can be resized while the logo is still up, before any of
+     * our windows exist; they are laid out for the new size when created */
+    if (!topwin)
+        return;
+
     event.type = SDL_VIDEORESIZE;
     event.resize.w = width;
     event.resize.h = height;
 
-    current->event_handler(current, current, &dummy, &event);
+    if (current->event_handler)
+        current->event_handler(current, current, &dummy, &event);
 
     do
     {

@@ -18,7 +18,7 @@
 
 
 
-#define CMD_TRAVEL (char)0x90
+#define CMD_REDRAW (('r') & 0x1f) /* ^R */
 #define META(c) (0x80 | (c))
 #define CTRL(c) (0x1f & (c))
 
@@ -2096,9 +2096,13 @@ int vultures_perform_map_action(int action_id, point mappos)
     switch (action_id)
     {
         case V_ACTION_TRAVEL:
-            u.tx = mappos.x;
-            u.ty = mappos.y;
-            return CMD_TRAVEL;
+            /* name the destination and queue the game's own travel command;
+             * the game runs it as soon as it is back in its main loop, which
+             * a redraw, doing nothing else, gets it to */
+            iflags.travelcc.x = u.tx = mappos.x;
+            iflags.travelcc.y = u.ty = mappos.y;
+            cmdq_add_ec(CQ_CANNED, dotravel_target);
+            return CMD_REDRAW;
 
         case V_ACTION_MOVE_HERE:
             return vultures_mappos_to_dirkey(mappos);
@@ -2138,17 +2142,10 @@ int vultures_perform_map_action(int action_id, point mappos)
             return 'c';
 
         case V_ACTION_WHATS_THIS:
-            /* events get stored on a STACK, so calls to eventstack add 
-             * need to be done in revers order */
-            vultures_whatis_singleshot = 1;
-
-            /* select the mapsquare */
+            /* the game's quick look asks for nothing but a position, which
+             * is waiting for it here */
             vultures_eventstack_add(0, mappos.x, mappos.y, V_RESPOND_POSKEY);
-
-            /* yes, we _really do_ want more info */
-            vultures_eventstack_add('y', -1, -1, V_RESPOND_CHARACTER);
-
-            return '/';
+            return ';';
 
         case V_ACTION_CHAT:
             vultures_eventstack_add(vultures_mappos_to_dirkey(mappos),-1,-1, V_RESPOND_CHARACTER);
@@ -2159,8 +2156,13 @@ int vultures_perform_map_action(int action_id, point mappos)
             return 'F';
 
         case V_ACTION_NAMEMON:
+            /* the naming command offers a menu of things to name; queue it
+             * with the choice already made ('m', a monster), and have the
+             * position it then asks for waiting */
             vultures_eventstack_add(0, mappos.x, mappos.y, V_RESPOND_POSKEY);
-            return 'C';
+            cmdq_add_ec(CQ_CANNED, docallcmd);
+            cmdq_add_key(CQ_CANNED, 'm');
+            return CMD_REDRAW;
 
 
         default:

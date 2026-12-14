@@ -427,6 +427,7 @@ extern int dolookaround(void);
 extern void reset_occupations(void);
 extern void set_occupation(int(*)(void), const char *, cmdcount_nht);
 extern void cmdq_add_ec(int, int(*)(void));
+extern int dotravel_target(void);
 extern void cmdq_add_key(int, char);
 extern void cmdq_add_dir(int, schar, schar, schar);
 extern void cmdq_add_userinput(int);

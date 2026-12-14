@@ -106,7 +106,6 @@ staticfn int doprev_message(void);
 staticfn int timed_occupation(void);
 staticfn boolean can_do_extcmd(const struct ext_func_tab *);
 staticfn int dotravel(void);
-staticfn int dotravel_target(void);
 staticfn int doclicklook(void);
 staticfn boolean yn_menuable_resp(const char *);
 staticfn void yn_func_menu_opt(winid, char, const char *, char);
@@ -5343,8 +5342,9 @@ dotravel(void)
     return dotravel_target();
 }
 
-/* #retravel, travel to iflags.travelcc, which must be set */
-staticfn int
+/* #retravel, travel to iflags.travelcc, which must be set;
+   not static: the Vulture interface queues it for a click on the map */
+int
 dotravel_target(void)
 {
     if (!isok(iflags.travelcc.x, iflags.travelcc.y)) {
