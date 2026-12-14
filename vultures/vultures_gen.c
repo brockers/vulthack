@@ -17,7 +17,9 @@
 #include "vultures_version.h"
 
 /* Remove/undefine this to have all log messages end up in stderr */
+#ifndef V_LOG_FILENAME
 #define V_LOG_FILENAME "vultures_log.txt"
+#endif
 
 
 extern void append_slash(char *);

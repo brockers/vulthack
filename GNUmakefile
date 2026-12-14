@@ -48,8 +48,8 @@ test-unix: nethack-test slashem-test
 nethack-home: nethack/Makefile nethack/win/$(GAME)
 	@echo "Building and installing NetHack in "$(INSTPREFIX)/$(GAMENETHACK)dir
 	@mkdir -p $(INSTPREFIX)/$(GAMENETHACK)dir
-	@$(MAKE) PREFIX=$(INSTPREFIX) GAMEDIR=$(INSTPREFIX)/$(GAMENETHACK)dir SHELLDIR=$(INSTPREFIX) \
-	         GAMEPERM=0755 CHOWN=true CHGRP=true -C nethack install >/dev/null
+	@$(MAKE) PREFIX=$(INSTPREFIX) HACKDIR=$(INSTPREFIX)/$(GAMENETHACK)dir SHELLDIR=$(INSTPREFIX) \
+	         -C nethack install >/dev/null
 
 slashem-home: slashem/Makefile
 	@echo "Building and installing Slash'EM in "$(INSTPREFIX)/$(GAMESLASHEM)dir
@@ -67,11 +67,11 @@ slashem-test: slashem/Makefile $(TESTDIR)
 nethack-test: nethack/Makefile nethack/win/$(GAME) $(TESTDIR)
 	@echo "Test building NetHack ..."
 	@mkdir -p $(TESTDIR)/nethack
-	@$(MAKE) PREFIX=$(TESTDIR)/nethack/ GAMEPERM=0755 CHOWN=true CHGRP=true -C nethack install >/dev/null
+	@$(MAKE) PREFIX=$(TESTDIR)/nethack -C nethack install >/dev/null
 
 nethack/Makefile:
 	@echo "Setup NetHack build environment ..."
-	@cd nethack && sh sys/unix/setup.sh - >/dev/null
+	@cd nethack/sys/unix && sh setup.sh hints/linux-vultures >/dev/null
 
 nethack/win/$(GAME):
 	@cd nethack/win && ln -s ../../$(GAME)

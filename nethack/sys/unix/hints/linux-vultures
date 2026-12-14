@@ -88,6 +88,9 @@ XTRAOBJ += $(TARGETPFX)tile.o
 ifndef SDL_CONFIG
 SDL_CONFIG = sdl-config
 endif
+ifdef VULTURES_LOGDIR
+WINCFLAGS += -DV_LOG_FILENAME=\"$(VULTURES_LOGDIR)/vultures_log.txt\"
+endif
 endif   # WANT_WIN_VULTURES
 
 # compiler.500 contains compiler detection and adjustments common
@@ -484,6 +487,16 @@ endif #?WANT_SOURCE_INSTALL
 
 INSTDIR=$(HACKDIR)
 VARDIR = $(HACKDIR)
+
+# A packager can keep the files that change (scores, saves, bones) apart from
+# the game data with VARDIR=..., and send the interface's log to a directory
+# the players can write to with VULTURES_LOGDIR=...  Both are read when the
+# game is compiled.  To install into a staging directory, build with the
+# final HACKDIR and VARDIR, then run "make install" with INSTDIR, VARDIR and
+# SHELLDIR pointing into the staging directory.
+ifneq "$(VARDIR)" "$(HACKDIR)"
+CFLAGS += -DVAR_PLAYGROUND=\"$(VARDIR)\"
+endif
 
 ifdef MAKEFILE_TOP
 TESTGDBPATH=/usr/bin/gdb
