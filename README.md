@@ -1,3 +1,5 @@
+# Vultures Eye / Vultures Claw
+
 For all documentation relating to compliation
 and/or installation of Vultures, see the 
 vulture's home page:
@@ -10,3 +12,4 @@ the dist directory.
 For the latest source code clone the git repository:
 
 git clone git://github.com/clivecrous/vultures.git
+
