@@ -825,9 +825,9 @@ int vultures_eventh_query_anykey(struct window* handler, struct window* target,
                 count = count / 10;
                 handler->pd.count = count;
                 if (count > 0)
-                    sprintf(handler->first_child->caption, "Count: %d", count);
+                    snprintf(handler->first_child->caption, V_ANYKEY_CAPTION_SIZE, "Count: %d", count);
                 else
-                    sprintf(handler->first_child->caption, "(press any key)");
+                    snprintf(handler->first_child->caption, V_ANYKEY_CAPTION_SIZE, "(press any key)");
                 handler->first_child->need_redraw = 1;
                 return V_EVENT_HANDLED_REDRAW;
 
@@ -849,9 +849,10 @@ int vultures_eventh_query_anykey(struct window* handler, struct window* target,
                 if (isdigit(key))
                 {
                     /* we got a digit and only modify the count */
-                    count = count * 10 + (key - 0x30);
+                    if (count < 100000)
+                        count = count * 10 + (key - 0x30);
                     handler->pd.count = count;
-                    sprintf(handler->first_child->caption, "Count: %d", count);
+                    snprintf(handler->first_child->caption, V_ANYKEY_CAPTION_SIZE, "Count: %d", count);
                     handler->first_child->need_redraw = 1;
                     return V_EVENT_HANDLED_REDRAW;
                 }
@@ -1303,8 +1304,8 @@ int vultures_eventh_input(struct window* handler, struct window* target,
                 return V_EVENT_HANDLED_REDRAW;
 
             default:
-                /* add characters up to a maximum of 256 */
-                if (len < 256 && vultures_text_length(V_FONT_MENU, text) <
+                /* add characters while they fit in the 256 byte buffer */
+                if (len < 255 && vultures_text_length(V_FONT_MENU, text) <
                    (handler->first_child->w - 10) && isprint(event->key.keysym.unicode))
                 {
                     text[len] = (char)event->key.keysym.unicode;

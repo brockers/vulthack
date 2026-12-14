@@ -93,6 +93,9 @@
 
 
 /* Indices into warning colors */
+/* size of the "(type any key)" / "Count: n" caption of a query window */
+#define V_ANYKEY_CAPTION_SIZE 32
+
 enum vultures_warn_type {
     V_WARN_NONE = 0,
     V_WARN_NORMAL,

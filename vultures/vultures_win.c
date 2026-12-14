@@ -613,7 +613,8 @@ struct window * vultures_query_anykey(const char * ques)
 
     /* this gets a menu id, because it will store and display the count, if necessary */
     subwin = vultures_create_window_internal(0, win, V_WINTYPE_TEXT);
-    subwin->caption = strdup("(type any key)");
+    subwin->caption = malloc(V_ANYKEY_CAPTION_SIZE);
+    snprintf(subwin->caption, V_ANYKEY_CAPTION_SIZE, "(type any key)");
     subwin->menu_id = 1;
     subwin->autobg = 1;
 

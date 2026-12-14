@@ -219,13 +219,18 @@ char * vultures_get_userdir(void)
 {
     char *userdir;
     userdir = malloc(512);
+#ifdef WIN32
+    const char *base = getenv("APPDATA");
+#else
+    const char *base = getenv("HOME");
+#endif
     
 #ifdef WIN32
     /* %appdir% = X:\Documents and Settings\<username>\Application Data */
-    snprintf(userdir, 512, "%s\\Vultures\\", getenv("APPDATA"));
+    snprintf(userdir, 512, "%s\\Vultures\\", base ? base : ".");
 #else
     /* everywhere else we use the user's homedir (/home/<name>/) */
-    snprintf(userdir, 512, "%s/.vultures/", getenv("HOME"));
+    snprintf(userdir, 512, "%s/.vultures/", base ? base : ".");
 #endif
 
     return userdir;
@@ -280,8 +285,7 @@ void vultures_read_options(void)
 
     /* user's config file */
     filename = malloc(512);
-    strncpy(filename, userdir, 512);
-    strncat(filename, V_FILENAME_OPTIONS, 512);
+    snprintf(filename, 512, "%s%s", userdir, V_FILENAME_OPTIONS);
     fp = fopen(filename, "rb");
 
     if (fp)
@@ -324,8 +328,7 @@ void vultures_read_options(void)
 
     /* user's sound config file */
     filename = malloc(512);
-    strncpy(filename, userdir, 512);
-    strncat(filename, V_FILENAME_SOUNDS_CONFIG, 512);
+    snprintf(filename, 512, "%s%s", userdir, V_FILENAME_SOUNDS_CONFIG);
     fp = fopen(filename, "rb");
 
     if (fp)
@@ -384,8 +387,7 @@ void vultures_write_userconfig(void)
 #endif
         
     filename = malloc(512);
-    strncpy(filename, dir, 512);
-    strncat(filename, V_FILENAME_OPTIONS, 512);
+    snprintf(filename, 512, "%s%s", dir, V_FILENAME_OPTIONS);
     free(dir);
     
     fp = fopen(filename, "wb");
