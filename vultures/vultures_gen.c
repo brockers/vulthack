@@ -7,6 +7,13 @@
 #include "win32api.h"
 #else
 #include <libgen.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#ifndef O_NOFOLLOW
+# define O_NOFOLLOW 0
+#endif
 #endif	/* WIN32 */
 
 #include "hack.h"
@@ -23,6 +30,43 @@
 
 
 extern void append_slash(char *);
+
+#ifdef V_LOG_FILENAME
+/* Open the log for appending.  The game may be installed to run with a group
+ * that the player is not in, so be careful about what gets written to: do
+ * not follow a link, and accept nothing but an ordinary file. */
+static FILE * vultures_open_log(void)
+{
+#ifdef WIN32
+    return fopen(V_LOG_FILENAME, "a");
+#else
+    struct stat st;
+    FILE * f;
+    int fd = open(V_LOG_FILENAME, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0664);
+
+    if (fd < 0)
+        return NULL;
+
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink != 1)
+    {
+        close(fd);
+        errno = EPERM;
+        return NULL;
+    }
+
+    /* the other players of a shared installation append to the same file */
+    if (st.st_uid == getuid())
+        (void) fchmod(fd, 0664);
+
+    f = fdopen(fd, "a");
+    if (!f)
+        close(fd);
+
+    return f;
+#endif
+}
+#endif /* V_LOG_FILENAME */
+
 
 
 char vultures_game_path[1024];
@@ -202,7 +246,7 @@ void vultures_write_log_va(int msgtype, const char *file, int line, const char *
         return;
 
 #ifdef V_LOG_FILENAME
-    f = fopen(V_LOG_FILENAME, "a");
+    f = vultures_open_log();
     if (!f)
     {
         perror("ERROR: could not open log file " V_LOG_FILENAME

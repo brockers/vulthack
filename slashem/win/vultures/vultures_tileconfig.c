@@ -339,7 +339,7 @@ void vultures_parse_tileconf(FILE *fp, struct gametiles **gt_ptr)
                                 typenames[i], tilenames[i][j]);
 
                     if (iflags.window_inited == TRUE)
-                        pline(messagebuf);
+                        pline("%s", messagebuf);
                     else
                         printf("Tile config: %s\n", messagebuf);
 

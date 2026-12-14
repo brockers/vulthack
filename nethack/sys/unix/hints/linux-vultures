@@ -489,8 +489,9 @@ INSTDIR=$(HACKDIR)
 VARDIR = $(HACKDIR)
 
 # A packager can keep the files that change (scores, saves, bones) apart from
-# the game data with VARDIR=..., and send the interface's log to a directory
-# the players can write to with VULTURES_LOGDIR=...  Both are read when the
+# the game data with VARDIR=..., and send the interface's log to another
+# directory with VULTURES_LOGDIR=...  (one that the game can write to but the
+# players cannot, if the game is installed setgid).  Both are read when the
 # game is compiled.  To install into a staging directory, build with the
 # final HACKDIR and VARDIR, then run "make install" with INSTDIR, VARDIR and
 # SHELLDIR pointing into the staging directory.
