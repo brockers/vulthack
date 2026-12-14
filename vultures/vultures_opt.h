@@ -4,6 +4,8 @@
 #ifndef _vultures_opt_h_
 #define _vultures_opt_h_
 
+#include <stdio.h>
+
 
 
 /* Wall display styles (game option) */
@@ -40,6 +42,13 @@ struct vultures_optstruct {
 extern struct vultures_optstruct vultures_opts;
 
 
+/* vultures_optparse.c: no SDL, no game; unit tested in tests/ */
+extern void vultures_opts_set_defaults(void);
+extern void vultures_opts_sanitize(void);
+extern void vultures_read_main_config(FILE * fp);
+extern char * vultures_get_userdir(void);
+
+/* vultures_opt.c */
 extern void vultures_read_options(void);
 extern int vultures_iface_opts(void);
 extern void vultures_write_userconfig(void);

@@ -9,6 +9,7 @@
 #include "skills.h"
 
 #include "vultures_win.h"
+#include "vultures_util.h"
 #include "vultures_win_event.h"
 #include "vultures_sdl.h"
 #include "vultures_map.h"
@@ -20,10 +21,9 @@
 #include "vultures_gfl.h"
 
 
-#define ROOTWIN vultures_windows[0]
+#define ROOTWIN vultures_get_window(0)
 
 #define V_MESSAGEBUF_SIZE 512
-#define V_EVENTSTACK_SIZE 32
 
 
 
@@ -32,9 +32,6 @@
  ******************************************************************************/
 
 
-static struct window ** vultures_windows = NULL;
-static int windowcount_cur = 0;
-static int windowcount_max = 0;
 
 static SDL_Rect * vultures_invrects = NULL;
 static int vultures_invrects_num = 0;
@@ -61,8 +58,6 @@ static int * vultures_messages_ages = NULL;
 static char ** vultures_messages_buf = NULL;
 static int vultures_messages_cur, vultures_messages_top;
 
-vultures_event * vultures_eventstack = NULL;
-int vultures_eventstack_top;
 
 
 /******************************************************************************
@@ -78,7 +73,6 @@ static int vultures_draw_dropdown(struct window * win);
 static int vultures_draw_objitem(struct window * win);
 static int vultures_draw_objitemheader(struct window * win);
 
-struct window * vultures_walk_winlist(struct window * win, int * descend);
 
 static void vultures_status_add_cond(const char * str, int warnno, int color, struct window * tarray[5][5]);
 
@@ -97,54 +91,18 @@ static void vultures_check_enhance(void);
 
 struct window * vultures_create_window_internal(int nh_type, struct window * parent, int wintype)
 {
-    int winid = 1;
     struct window * newwin;
 
-    /* if necessary make space in the vultures_windows array */
-    if (windowcount_cur == windowcount_max)
-    {
-        vultures_windows = realloc(vultures_windows, (windowcount_max + 16) * sizeof(struct window*));
-        memset(&vultures_windows[windowcount_max], 0, 16 * sizeof(struct window*));
-        windowcount_max += 16;
-
-        /* no need to search through the first windowcount_cur ids, they're definitely taken */
-        winid = windowcount_cur;
-    }
-
-    if (!parent)
-        parent = ROOTWIN;
-
-    /* find an id for the new window */
-    while (winid < windowcount_max && vultures_windows[winid])
-        winid++;
-
-    if (winid == windowcount_max)
-        panic("could not find a free winarray entry, even though there should have been one!\n");
-
-    /* alloc the new window */
-    newwin = malloc(sizeof(struct window));
+    /* the new window gets an id and its place among parent's children */
+    newwin = vultures_wintree_add(parent);
     if (!newwin)
-        panic("alloc failed!\n");
-
-    memset(newwin, 0, (sizeof(struct window)));
-    vultures_windows[winid] = newwin;
-    windowcount_cur++;
+        panic("could not make a new window!\n");
 
     /* initialize basic struct fields */
-    newwin->id = winid;
-    newwin->parent = parent;
     newwin->nh_type = nh_type;
     newwin->v_type = wintype;
     newwin->need_redraw = 1;
     newwin->visible = 1;
-
-    /* add it to the parent's ll of children */
-    newwin->sib_prev = parent->last_child;
-    if (parent->first_child)
-        parent->last_child->sib_next = newwin;
-    else
-        parent->first_child = newwin;
-    parent->last_child = newwin;
 
     /* set up a draw() function for the window, if it doesn't want to draw itself (V_WINTYPE_CUSTOM) */
     vultures_init_wintype(newwin, wintype);
@@ -215,39 +173,13 @@ void vultures_init_wintype(struct window * win, int wintype)
 
 
 /* remove a window from all lists of  */
-static void vultures_unlink_window(struct window * win)
-{
-    /* bemove from the global id list */
-    vultures_windows[win->id] = NULL;
-    windowcount_cur--;
-
-    /* the root window has no parent */
-    if (win->parent)
-    {
-        /* unlink the window everywhere */
-        if (win->parent->first_child == win)
-            win->parent->first_child = win->sib_next;
-
-        if (win->parent->last_child == win)
-            win->parent->last_child = win->sib_prev;
-    }
-
-    /* remove from the linked list of siblings */
-    if (win->sib_prev)
-        win->sib_prev->sib_next = win->sib_next;
-
-    if (win->sib_next)
-        win->sib_next->sib_prev = win->sib_prev;
-}
-
-
 void vultures_destroy_window_internal(struct window * win)
 {
     if (!win)
         /* already destroyed */
         return;
 
-    vultures_unlink_window(win);
+    vultures_wintree_unlink(win);
 
     /* destroy it's children. note that the child's destroy function will manipulate ->first_child */
     while (win->first_child)
@@ -301,16 +233,13 @@ void vultures_hide_window(struct window * win)
 
 void vultures_create_root_window(void)
 {
-    /* create window array */
-    vultures_windows = malloc(16 * sizeof(struct window*));
-    memset(vultures_windows, 0, 16 * sizeof(struct window*));
-    windowcount_max = 16;
     struct window * win, *subwin;
 
-    /* create base window */
-    win = malloc(sizeof(struct window));
-    ROOTWIN = win;
-    memset(win, 0, (sizeof(struct window)));
+    /* create the window table and the base window */
+    win = vultures_wintree_create_root();
+    if (!win)
+        panic("could not make the root window!\n");
+
     /* root MUST have an event handler, because unhandled event get
      * passed up and might end up being given to the root window */
     win->draw = vultures_draw_level;
@@ -321,7 +250,6 @@ void vultures_create_root_window(void)
     win->w = vultures_screen->w;
     win->h = vultures_screen->h;
     win->need_redraw = 1;
-    windowcount_cur = 1;
 
 
         /* upper left scroll hotspot */
@@ -370,31 +298,18 @@ void vultures_create_root_window(void)
 
 void vultures_cleanup_windows(void)
 {
-    if (!vultures_windows)
+    struct window * root = ROOTWIN;
+
+    if (!root)
         return;
 
     /* destroy any surviving windows */
-    while (ROOTWIN->first_child)
-        vultures_destroy_window_internal(ROOTWIN->first_child);
+    while (root->first_child)
+        vultures_destroy_window_internal(root->first_child);
 
-    free(ROOTWIN);
-    free(vultures_windows);
-    vultures_windows = NULL;
-    windowcount_max = 0;
+    vultures_wintree_destroy();
 }
 
-
-
-/* encapsulate the vultures_windows array, so that it doesn't need to be global */
-struct window * vultures_get_window(int winid)
-{
-    /* there are no windows at all while the logo is shown, and none again
-     * once the interface has shut down */
-    if (winid < 0 || winid >= windowcount_max)
-        return NULL;
-
-    return vultures_windows[winid];
-}
 
 
 /* create a hotspot. a hotspot is an invisible window, whose purpose is recieving events */
@@ -866,54 +781,6 @@ static int vultures_handle_event(struct window * topwin, struct window * win,
     }
 
     return event_result;
-}
-
-
-
-/* push an event onto the eventstack */
-void vultures_eventstack_add(int num, int x, int y, int rtype)
-{
-    if (!vultures_eventstack)
-    {
-        vultures_eventstack = malloc(V_EVENTSTACK_SIZE * sizeof(vultures_event));
-        vultures_eventstack_top = -1;
-    }
-
-    vultures_eventstack_top++;
-    if (vultures_eventstack_top >= V_EVENTSTACK_SIZE)
-    {
-        printf("WARNING: eventstack full.\n");
-        vultures_eventstack_top = V_EVENTSTACK_SIZE - 1;
-        return;
-    }
-
-    vultures_eventstack[vultures_eventstack_top].num = num;
-    vultures_eventstack[vultures_eventstack_top].x = x;
-    vultures_eventstack[vultures_eventstack_top].y = y; 
-    vultures_eventstack[vultures_eventstack_top].rtype = rtype;
-}
-
-
-/* pop an event off the eventstack */
-vultures_event * vultures_eventstack_get(void)
-{
-    if (!vultures_eventstack)
-        return NULL;
-
-    /* stack empty? */
-    if (vultures_eventstack_top >= V_EVENTSTACK_SIZE || vultures_eventstack_top < 0)
-        return NULL;
-
-    vultures_eventstack_top--;
-
-    return &vultures_eventstack[vultures_eventstack_top+1];
-}
-
-
-void vultures_eventstack_destroy(void)
-{
-    if (vultures_eventstack)
-        free(vultures_eventstack);
 }
 
 
@@ -2215,69 +2082,12 @@ void vultures_layout_menu(struct window *win)
  * misc utility functions
  *********************************/
 
-struct window * vultures_walk_winlist(struct window * win, int * descend)
-{
-    /* 1) try to descend to child */
-    if (*descend && win->first_child)
-        return win->first_child;
-
-    /* 2) try sibling*/
-    if (win->sib_next)
-    {
-        *descend = 1;
-        return win->sib_next;
-    }
-
-    /* 3) ascend to parent and set *descend = 0 to prevent infinite loops */
-    *descend = 0;
-    return win->parent;
-}
-
-
-/* find the window under the mouse, starting from topwin */
-struct window * vultures_get_window_from_point(struct window * topwin, point mouse)
-{
-    struct window *winptr, *nextwin;
-
-    winptr = topwin;
-
-    /* as each child window is completely contained by its parent we can descend
-     * into every child window that is under the cursor until no further descent
-     * is possible. The child lists are traversed in reverse because newer child
-     * windows are considered to be on top if child windows overlap */
-    while (winptr->last_child)
-    {
-        nextwin = winptr->last_child;
-
-        while (nextwin && (nextwin->abs_x > mouse.x || nextwin->abs_y > mouse.y ||
-                          (nextwin->abs_x + nextwin->w) < mouse.x ||
-                          (nextwin->abs_y + nextwin->h) < mouse.y || !nextwin->visible))
-            nextwin = nextwin->sib_prev;
-
-        if (nextwin)
-            winptr = nextwin;
-        else return winptr;
-    }
-    return winptr;
-}
-
-
-/* check whether the map needs recentering */
+/* despite its name: is the square already near enough to the middle of the
+ * screen that the map need not be recentred on it? */
 int vultures_need_recenter(int map_x, int map_y)
 {
-    int screen_x, screen_y;
-
-    map_x -= vultures_view_x;
-    map_y -= vultures_view_y;
-    screen_x = vultures_screen->w/2 + V_MAP_XMOD*(map_x - map_y);
-    screen_y = vultures_screen->h/2 + V_MAP_YMOD*(map_x + map_y);
-
-    /* if the player is within the outer 1/4 of the screen, the map needs recentering  */
-    if ((screen_x >= vultures_screen->w/4) && (screen_x < vultures_screen->w * 3 / 4) &&
-        (screen_y >= vultures_screen->h/4) && (screen_y < vultures_screen->h * 3 / 4))
-        return 1;
-
-    return 0;
+    return vultures_square_is_central(map_x, map_y, vultures_view_x, vultures_view_y,
+                                      vultures_screen->w, vultures_screen->h);
 }
 
 
@@ -2618,26 +2428,12 @@ void vultures_refresh_window_region(void)
 int vultures_intersects_invalid(struct window * win)
 {
     int i;
-    int x1, y1, x2, y2;
+
     for (i = 0; i < vultures_invrects_num; i++)
-    {
-        /* check intersection with each invalid rect */
-        if (win->abs_x > (vultures_invrects[i].x + vultures_invrects[i].w) ||
-            win->abs_y > (vultures_invrects[i].y + vultures_invrects[i].h) ||
-            (win->abs_x + win->w) < vultures_invrects[i].x ||
-            (win->abs_y + win->h) < vultures_invrects[i].y)
-            continue;
-
-        x1 = (win->abs_x > vultures_invrects[i].x) ? win->abs_x : vultures_invrects[i].x;
-        y1 = (win->abs_y > vultures_invrects[i].y) ? win->abs_y : vultures_invrects[i].y;
-        x2 = (win->abs_x + win->w > vultures_invrects[i].x + vultures_invrects[i].w) ?
-                vultures_invrects[i].x + vultures_invrects[i].w : win->abs_x + win->w;
-        y2 = (win->abs_y + win->h > vultures_invrects[i].y + vultures_invrects[i].h) ?
-                vultures_invrects[i].y + vultures_invrects[i].h : win->abs_y + win->h;
-
-        if (x1 < x2 && y1 < y2)
+        if (vultures_rects_overlap(win->abs_x, win->abs_y, win->w, win->h,
+                                   vultures_invrects[i].x, vultures_invrects[i].y,
+                                   vultures_invrects[i].w, vultures_invrects[i].h))
             return 1;
-    }
 
     return 0;
 }

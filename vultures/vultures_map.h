@@ -8,18 +8,14 @@
 #include <SDL.h>
 #include "hack.h"
 #include "vultures_win.h"
+#include "vultures_util.h"
 
 /* Map dimensions in glyphs */
 #define V_MAP_WIDTH COLNO
 #define V_MAP_HEIGHT ROWNO
 
-/* 
- * Tile drawing: pixel coordinate difference from a square to
- * the one next to it in the map. Because of isometry,
- * this is not the same as the width/height of a tile!
- */
-#define V_MAP_XMOD 56
-#define V_MAP_YMOD 22
+/* V_MAP_XMOD and V_MAP_YMOD, the pixel step from one square to the next,
+ * are in vultures_util.h */
 
 #define VULTURES_MAP_SYMBOL_WIDTH   7
 #define VULTURES_MAP_SYMBOL_HEIGHT 14

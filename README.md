@@ -38,3 +38,14 @@ Lua that NetHack 5.0 needs is included in `nethack/lib/`.
 
 The game is set up by `nethack/sys/unix/hints/linux-vultures`; see the
 comments in that file for the variables a packager can set.
+
+### Tests
+
+    make check            # unit tests; needs only a C compiler
+
+This runs the unit tests in `vultures/tests/`, which cover the parts of
+the interface that use neither SDL nor the game: reading `vultures.conf`,
+the bookkeeping of the interface's windows, and the arithmetic that maps
+squares to the screen.  `make test`, despite its name, only builds and
+installs both games into `testdir/`.  `TODO.md` lists what it would take
+to test more.

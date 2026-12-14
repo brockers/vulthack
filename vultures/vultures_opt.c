@@ -43,92 +43,6 @@ enum interface_opts_menu_ids {
 
 
 
-struct vultures_optstruct vultures_opts;
-
-
-/* read vultures.conf and set up all options */
-void vultures_read_main_config(FILE * fp)
-{
-    char *optend, *param;
-    char configline[1024];
-    int macronum = 0, len;
-
-    while (fgets(configline, sizeof(configline), fp))
-    {
-        if (configline[0] == '%')
-            continue;
-
-        optend = strchr(configline, '=');
-        if (!optend)
-            continue;
-
-        param = optend+1;
-
-        /* remove spaces from the end of the option name */
-        while ( isspace(*(optend-1)) )
-            optend--;
-
-        /* remove spaces from the start of the parameter */
-        while ( isspace(*param) )
-            param++;
-
-        if (!strncmp(configline, "screen_xsize", optend - configline))
-            vultures_opts.width = atoi(param);
-        else if (!strncmp(configline, "screen_ysize", optend - configline))
-            vultures_opts.height = atoi(param);
-        else if (!strncmp(configline, "wall_style", optend - configline))
-        {
-            if (!strncmp(param, "full", 4))
-                vultures_opts.wall_style = V_WALL_DISPLAY_STYLE_FULL;
-            else if (!strncmp(param, "half_height", 11))
-                vultures_opts.wall_style = V_WALL_DISPLAY_STYLE_HALF_HEIGHT;
-        }
-        else if (!strncmp(configline, "wall_opacity", optend - configline))
-            vultures_opts.wall_opacity = atof(param);
-        else if (!strncmp(configline, "recenter_after_movement", optend - configline))
-            vultures_opts.recenter = atoi(param);
-        else if (!strncmp(configline, "play_music", optend - configline))
-            vultures_opts.play_music = atoi(param);
-        else if (!strncmp(configline, "play_effects", optend - configline))
-            vultures_opts.play_effects = atoi(param);
-        else if (!strncmp(configline, "fullscreen", optend - configline))
-            vultures_opts.fullscreen = atoi(param);
-        else if (!strncmp(configline, "show_helpbar", optend - configline))
-            vultures_opts.show_helptb = atoi(param);
-        else if (!strncmp(configline, "show_actionbar", optend - configline))
-            vultures_opts.show_actiontb = atoi(param);
-        else if (!strncmp(configline, "show_minimap", optend - configline))
-            vultures_opts.show_minimap = atoi(param);
-        else if (!strncmp(configline, "use_standard_inventory", optend - configline))
-            vultures_opts.use_standard_inventory = atoi(param);
-        else if (!strncmp(configline, "use_standard_objmenus", optend - configline))
-            vultures_opts.use_standard_object_menus = atoi(param);
-        else if (!strncmp(configline, "messagelines", optend - configline))
-            vultures_opts.messagelines = atoi(param);
-        else if (!strncmp(configline, "no_key_translation", optend - configline))
-            vultures_opts.no_key_translation = atoi(param);
-        else if (!strncmp(configline, "highlight_cursor_square", optend - configline))
-            vultures_opts.highlight_cursor_square = atoi(param);
-        else if (!strncmp(configline, "debug", optend - configline))
-            vultures_opts.debug = atoi(param);
-        else if (!strncmp(configline, "macro", 5))
-        {
-            macronum = atoi(configline+5);
-            if (macronum > 0 && macronum < 7)
-            {
-                strncpy(vultures_opts.macro[macronum-1], param, 9);
-                vultures_opts.macro[macronum-1][9] = '\0';
-
-                len = strlen(vultures_opts.macro[macronum-1]);
-                while (len >= 0 && (isspace(vultures_opts.macro[macronum-1][len]) ||
-                       vultures_opts.macro[macronum-1][len] == '\0'))
-                       vultures_opts.macro[macronum-1][len--] = '\0';
-            }
-        }
-    }
-}
-
-
 void vultures_read_sound_config(FILE * fp)
 {
     char configline[1024];
@@ -215,57 +129,14 @@ void vultures_read_sound_config(FILE * fp)
 
 
 
-char * vultures_get_userdir(void)
-{
-    char *userdir;
-    userdir = malloc(512);
-#ifdef WIN32
-    const char *base = getenv("APPDATA");
-#else
-    const char *base = getenv("HOME");
-#endif
-    
-#ifdef WIN32
-    /* %appdir% = X:\Documents and Settings\<username>\Application Data */
-    snprintf(userdir, 512, "%s\\Vultures\\", base ? base : ".");
-#else
-    /* everywhere else we use the user's homedir (/home/<name>/) */
-    snprintf(userdir, 512, "%s/.vultures/", base ? base : ".");
-#endif
-
-    return userdir;
-}
-
-
 void vultures_read_options(void)
 {
     FILE *fp;
     char *filename;
-    int i;
     char *userdir = vultures_get_userdir();
     
-    /* initialize these, in case they aren't set in the config file */
-    vultures_opts.wall_opacity = 1.0;
-    vultures_opts.wall_style = V_WALL_DISPLAY_STYLE_FULL;
-    vultures_opts.width = 800;
-    vultures_opts.height = 600;
-    vultures_opts.fullscreen = 0;
-    vultures_opts.play_music = 0;
-    vultures_opts.play_effects = 0;
-    vultures_opts.show_helptb = 1;
-    vultures_opts.show_actiontb = 1;
-    vultures_opts.show_minimap = 1;
-    vultures_opts.use_standard_inventory = 0;
-    vultures_opts.use_standard_object_menus = 0;
-    vultures_opts.messagelines = 3;
-    vultures_opts.no_key_translation = 0;
-    vultures_opts.highlight_cursor_square = 1;
-    vultures_opts.debug = 0;
-
-    strcpy(vultures_opts.macro[0], "n100.");
-    strcpy(vultures_opts.macro[1], "n20s");
-    for (i = 2; i < 6; i++)
-        vultures_opts.macro[i][0] = '\0';
+    /* start from the defaults, in case the config files leave something out */
+    vultures_opts_set_defaults();
 
     /* Read interface options */
     
@@ -297,17 +168,7 @@ void vultures_read_options(void)
     free(filename);
 
 
-    if (vultures_opts.wall_opacity > 1.0 || vultures_opts.wall_opacity < 0)
-    {
-        fprintf(stderr, "WARNING: detected an invalid value for wall_opacity. Set 1.0 instead.\n");
-        vultures_opts.wall_opacity = 1.0;
-    }
-
-    /* minimum window size: the map + inventory windows need at least this much space */
-    if (vultures_opts.width < 640)
-        vultures_opts.width = 640;
-    if (vultures_opts.height < 510)
-        vultures_opts.height = 510;
+    vultures_opts_sanitize();
 
 
     /* Read event sounds options */
@@ -333,7 +194,7 @@ void vultures_read_options(void)
 
     if (fp)
     {
-        vultures_read_main_config(fp);
+        vultures_read_sound_config(fp);
         fclose(fp);
     }
 

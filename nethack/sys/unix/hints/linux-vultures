@@ -76,8 +76,8 @@ override GAME=vultureseye
 ifdef WANT_WIN_VULTURES
 # Vulture: sources of the interface, and the SDL 1.2 libraries it uses
 VULTURESDIR = ../win/vultures
-VULTURESNAMES = gen gfl gra init main map mou opt \
-	sdl sound tile tileconfig txt win win_event \
+VULTURESNAMES = gen gfl gra init main map mou opt optparse \
+	sdl sound tile tileconfig txt util win win_event wintree \
 	tileconfig.parser tileconfig.lexer
 VULTURESOBJ = $(addprefix $(TARGETPFX)vultures_,$(addsuffix .o,$(VULTURESNAMES)))
 WINCFLAGS += -DVULTURES_GRAPHICS -DVULTURESEYE

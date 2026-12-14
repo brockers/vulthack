@@ -122,7 +122,6 @@ struct window_procs vultures_procs = {
 
 
 static int vultures_stop_travelling = 0;
-static int vultures_find_menu_accelerator(char *used_accelerators);
 
 
 
@@ -1121,43 +1120,6 @@ void vultures_get_nh_event(void)
 /*******************************************************
  * utility functions
  *******************************************************/
-
-
-static int vultures_find_menu_accelerator(char *used_accelerators)
-{
-    char acc_found;
-    int cur_accelerator;
-    int i, j;
-    char acclist[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ ";
-
-    /* Find an unused accelerator */
-    acc_found = 0;
-    cur_accelerator = 0;
-
-    /* Pick any available letter from [a-zA-Z] */
-    for (i = 0; i < strlen(acclist); i++)
-    {
-        cur_accelerator = acclist[i];
-
-        acc_found = 1;
-        for (j = 0; used_accelerators[j] != '\0'; j++)
-            if (used_accelerators[j] == cur_accelerator)
-                acc_found = 0;
-        if (acc_found)
-            break;
-    }
-
-    if (acc_found)
-    {
-        /* Add found accelerator to string of used ones (assume there's enough room) */
-        j = strlen(used_accelerators);
-        used_accelerators[j] = cur_accelerator;
-        used_accelerators[j+1] = '\0';
-        return cur_accelerator;
-    }
-
-    return -1;
-}
 
 
 /*******************************************************

@@ -1806,35 +1806,16 @@ char * vultures_map_square_description(point target, int include_seen)
 
 point vultures_mouse_to_map(point mouse)
 {
-    point mappos, px_offset;
     struct window * map = vultures_get_window(0);
 
-    px_offset.x = mouse.x - (map->w / 2) + (vultures_view_x - vultures_view_y) * V_MAP_XMOD;
-    px_offset.y = mouse.y - (map->h / 2) + (vultures_view_x+vultures_view_y)*V_MAP_YMOD;
-
-    mappos.x = ( V_MAP_YMOD * px_offset.x + V_MAP_XMOD * px_offset.y +
-             V_MAP_XMOD*V_MAP_YMOD)/(2*V_MAP_XMOD*V_MAP_YMOD);
-    mappos.y = (-V_MAP_YMOD * px_offset.x + V_MAP_XMOD * px_offset.y +
-             V_MAP_XMOD*V_MAP_YMOD)/(2*V_MAP_XMOD*V_MAP_YMOD);
-
-    return mappos;
+    return vultures_px_to_map(mouse, map->w, map->h, vultures_view_x, vultures_view_y);
 }
 
 point vultures_map_to_mouse(point mappos)
 {
     struct window * map = vultures_get_window(WIN_MAP);
-    int map_centre_x = map->w / 2;
-    int map_centre_y = map->h / 2;
-    point mouse;
 
-    mouse.x = map_centre_x + V_MAP_XMOD*(mappos.x - mappos.y + vultures_view_y - vultures_view_x);
-    mouse.y = map_centre_y + V_MAP_YMOD*(mappos.x + mappos.y - vultures_view_y - vultures_view_x);
-
-    /* FIXME Why does this happen sometimes ? */
-    if ( mouse.x < 0 ) mouse.x = 0;
-    if ( mouse.y < 0 ) mouse.y = 0;
-
-    return mouse;
+    return vultures_map_to_px(mappos, map->w, map->h, vultures_view_x, vultures_view_y);
 }
 
 int vultures_get_map_action(point mappos)

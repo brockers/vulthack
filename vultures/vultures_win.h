@@ -5,6 +5,7 @@
 #define _vultures_win_h_
 
 #include "vultures_types.h"
+#include "vultures_wintree.h"
 
 
 /* 
@@ -150,11 +151,6 @@ typedef struct {
 
 
 
-typedef struct event {
-    int x, y;
-    int num;
-    int rtype;
-} vultures_event;
 
 
 
@@ -168,7 +164,6 @@ extern void vultures_destroy_window_internal(struct window * win);
 extern void vultures_hide_window(struct window * win);
 extern int vultures_create_hotspot(int x, int y, int w, int h, int menu_id, struct window * parent, char * name);
 extern struct window * vultures_create_button(struct window * parent, const char * caption, int menu_id);
-extern struct window * vultures_get_window(int winid);
 extern void vultures_init_wintype(struct window * win, int wintype);
 
 /* high-level window functions */
@@ -206,10 +201,6 @@ extern void vultures_invalidate_region(int, int, int, int);
 
 
 
-/* eventstack handling */
-extern void vultures_eventstack_add(int, int, int, int);
-extern vultures_event * vultures_eventstack_get(void);
-extern void vultures_eventstack_destroy(void);
 
 
 /* event handling */
@@ -219,7 +210,6 @@ extern int vultures_event_dispatcher_nonblocking(void * result, struct window * 
 /* misc functions */
 extern int vultures_need_recenter(int map_x, int map_y);
 extern void vultures_parse_statusline(struct window * statuswin, const char * str);
-extern struct window * vultures_get_window_from_point(struct window * topwin, point mouse);
 extern struct window * vultures_accel_to_win(struct window * parent, char accel);
 extern void vultures_win_resize(int width, int height);
 extern void vultures_show_mainmenu(void);
