@@ -17,6 +17,7 @@
 #endif	/* WIN32 */
 
 #include "hack.h"
+#include "patchlevel.h"
 
 #include "vultures_sdl.h"
 #include "vultures_gen.h"
@@ -78,12 +79,13 @@ General functions
 /* the name and version of the game, for the title screen and window title */
 const char *vultures_version_id(void)
 {
-    static char id[BUFSZ + 64];
-    char nhversion[BUFSZ];
+    static char id[128];
 
+    /* short on purpose: getversionstring() adds the build date and commit,
+     * which is wider than a small window */
     if (!id[0])
-        snprintf(id, sizeof(id), "%s %s", getversionstring(nhversion, sizeof(nhversion)),
-                 VULTURES_SUB_ID);
+        snprintf(id, sizeof(id), "NetHack %d.%d.%d %s", VERSION_MAJOR,
+                 VERSION_MINOR, PATCHLEVEL, VULTURES_SUB_ID);
 
     return id;
 }

@@ -1,6 +1,36 @@
 # To do
 
-## Unit testing the Vulture's Eye interface
+## Finish the rename to Vulthack
+
+The game is titled Vulthack on its title screen, in the desktop menu, in
+its man page and in the README.  The names a user types and the places
+files live still say Vulture's Eye.  Changing them moves where saved games
+and scores are kept, so it needs a migration step and is best done in one
+release.
+
+- The command: `vultureseye` and `vultureseye-recover` (set by
+  `override GAME=vultureseye` in `nethack/sys/unix/hints/linux-vultures`).
+  Keep `vultureseye` as a symlink for a release or two.
+- Install paths in the RPM: `/usr/games/vultureseye` (game data) and
+  `/var/games/vultureseye` (saves, bones, scores).  The spec's `%pre` or
+  `%post` has to move an existing `/var/games/vultureseye` across, keeping
+  owner and group.
+- `/var/log/vultures/vultures_log.txt`, the logrotate entry, and the
+  `vultures` group the game is setgid to.
+- A player's own options in `~/.vultures/vultures.conf`: read the new
+  place first and fall back to the old one.
+- `make home` installs into `~/vultures`.
+- The desktop file and icon are still `vultureseye.desktop` and
+  `vultureseye.png`; the man page `vultureseye.6` is an alias for
+  `vulthack.6`.
+- The window port is `windowtype:vultures`, and the sources are
+  `vultures/vultures_*.c` with `vultures_` on every function.  These are
+  not shown to players; renaming them is optional and makes it harder to
+  compare with the original project.
+- The RPM still `Provides` and `Obsoletes` `nethack-vultures`; that should
+  stay, so that upgrades from Fedora's old package keep working.
+
+## Unit testing the interface
 
 `make test` runs unit tests for the parts of the interface that are plain
 logic.  They live in `vultures/tests/` and need only a C compiler.  So far

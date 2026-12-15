@@ -38,6 +38,16 @@ click -1 2
 hero 40 10
 shot back
 
+# a click on a boulder next to the hero steps into it and pushes it
+click -1 1
+hero 39 11
+click -1 1
+wait you move the boulder
+hero 38 12
+# travelling there instead squeezes past the boulder, or does nothing
+refute squeeze yourself
+shot boulder
+
 key S
 sleep 1
 key y

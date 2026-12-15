@@ -7,8 +7,8 @@
 # To change the configuration, comment out the unwanted lines, and
 # uncomment the configuration you want.
 
-# Use the Vulture's Eye window port.
-# For more options related to Vulture's Eye, see the 'config' directory.
+# Use Vulthack's window port (still named "vultures", after Vulture's Eye).
+# For more options related to the interface, see the 'config' directory.
 OPTIONS=windowtype:vultures
 
 # *** OPTIONS ***

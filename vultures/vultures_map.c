@@ -1878,6 +1878,11 @@ int vultures_get_map_action(point mappos)
         return V_ACTION_SEARCH;
 
     /* default action for adjacent squares (nonadjacent squares were handled further up)*/
+    /* a boulder is pushed by stepping into it; travel will not do that,
+     * because the game does not push boulders while running */
+    if (vultures_map_obj[mappos.y][mappos.x] == OBJTILEOFFSET + BOULDER)
+        return V_ACTION_MOVE_HERE;
+
     /* if the square contains an object and there is no monster ther, use trvel after all
      * to suppress the messegebox listing the objects */
     if (vultures_map_obj[mappos.y][mappos.x] && !svl.level.monsters[mappos.x][mappos.y])

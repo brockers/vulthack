@@ -1,0 +1,70 @@
+.TH VULTHACK 6 "December 2026" "Vulthack 3.0.0"
+.SH NAME
+vulthack \- NetHack with an isometric graphical interface
+.SH SYNOPSIS
+.B vultureseye
+[
+.I nethack options
+]
+.SH DESCRIPTION
+.B Vulthack
+is the game NetHack 5.0 with a mouse-driven, isometric graphical
+interface, sound and music.
+The game itself is unchanged: everything in the NetHack Guidebook applies.
+.PP
+The command is still called
+.BR vultureseye ,
+after the project Vulthack is based on.
+It takes the same options as
+.BR nethack ;
+see
+.BR vulthack-nethack (6).
+For example,
+.B vultureseye \-u Name
+starts or resumes the game of the character
+.IR Name ,
+and
+.B vultureseye \-D
+starts in the debugging ("wizard") mode, for the users that the file
+.I sysconf
+allows.
+.SH USING THE INTERFACE
+Click on a square of the map to travel there.
+Right-click on a square for a menu of what can be done with it.
+Hold the pointer over something for a description of it.
+The buttons at the lower right give the most common commands; all of
+NetHack's own keys work as well.
+.PP
+The movement keys are turned to suit the tilted map, so that a key moves
+the hero the way it points on the screen.
+"Disable key rotation" in the interface options turns that off.
+.SH FILES
+.TP
+.I ~/.vultures/vultures.conf
+A player's interface options: window size, full screen, sound, macros.
+The interface options menu in the game writes this file.
+.TP
+.I ~/.nethackrc
+A player's NetHack options.
+.TP
+.I /usr/games/vultureseye
+The game's data: tiles, graphics, sounds, music, and
+.IR sysconf .
+.TP
+.I /var/games/vultureseye
+Saved games, bones files and the score list.
+.TP
+.I /var/log/vultures/vultures_log.txt
+The interface's log.
+.SH HISTORY
+Vulthack is based on
+.BR "Vulture's Eye" ,
+by Daniel Thaler, Clive Crous and others, which was based on
+.BR "Falcon's Eye" ,
+by Jaakko Peltonen.
+It is a separate project that continues their work, and not a release of
+either.
+Saved games from Vulture's Eye cannot be loaded.
+.SH SEE ALSO
+.BR vulthack-nethack (6),
+.BR vultureseye-recover (6)
