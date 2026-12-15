@@ -58,6 +58,7 @@ scenario.
     rclick DX DY     the same with the right button
     point DX DY      move the pointer there
     clickat X Y      left-click a pixel of the window
+    rclickat X Y     the same with the right button
     resize W H       resize the window
     sleep SECONDS
     shot NAME        take a screenshot

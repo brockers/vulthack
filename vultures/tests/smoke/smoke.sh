@@ -227,6 +227,9 @@ run_scenario() {
             clickat) # clickat X Y: left-click a pixel of the game's window
                 window_geometry && xdotool mousemove $((X + $1)) $((Y + $2)) sleep 0.2 click 1 ||
                     fail "no window to click in" ;;
+            rclickat) # rclickat X Y: the same with the right button
+                window_geometry && xdotool mousemove $((X + $1)) $((Y + $2)) sleep 0.2 click 3 ||
+                    fail "no window to click in" ;;
             resize) window_geometry && xdotool windowsize "$wid" "$1" "$2" ||
                     fail "no window to resize" ;;
             shot)   if command -v import >/dev/null 2>&1; then

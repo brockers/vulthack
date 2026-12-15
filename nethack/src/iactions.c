@@ -8,6 +8,9 @@
 staticfn boolean item_naming_classification(struct obj *, char *, char *);
 staticfn int item_reading_classification(struct obj *, char *);
 staticfn void ia_addmenu(winid, int, char, const char *);
+#ifdef VULTURES_GRAPHICS
+staticfn const char *ia_terse(int, char, const char *);
+#endif
 staticfn void itemactions_pushkeys(struct obj *, int);
 
 enum item_action_actions {
@@ -123,6 +126,45 @@ item_reading_classification(struct obj *obj, char *outbuf)
     return res;
 }
 
+#ifdef VULTURES_GRAPHICS
+/* Vulture shows this menu for a click on an inventory item, where a word or
+   two reads faster than a sentence; the words are the commands' own names */
+staticfn const char *
+ia_terse(int act, char let, const char *txt)
+{
+    switch (act) {
+    case IA_UNWIELD:       return "Unwield";
+    case IA_APPLY_OBJ:     return "Apply";
+    case IA_DIP_OBJ:       return "Dip";
+    case IA_NAME_OBJ:      return "Name";
+    case IA_NAME_OTYP:     return "Name type";
+    case IA_DROP_OBJ:      return "Drop";
+    case IA_EAT_OBJ:       return "Eat";
+    case IA_ENGRAVE_OBJ:   return "Engrave";
+    case IA_FIRE_OBJ:      return "Fire";
+    case IA_ADJUST_OBJ:    return "Adjust";
+    case IA_ADJUST_STACK:  return "Split stack";
+    case IA_SACRIFICE:     return "Offer";
+    case IA_BUY_OBJ:       return "Pay";
+    case IA_QUAFF_OBJ:     return "Quaff";
+    case IA_QUIVER_OBJ:    return "Quiver";
+    case IA_READ_OBJ:      return "Read";
+    case IA_RUB_OBJ:       return "Rub";
+    case IA_THROW_OBJ:     return "Throw";
+    case IA_TAKEOFF_OBJ:   return (let == 'R') ? "Remove" : "Take off";
+    case IA_TIP_CONTAINER: return "Tip";
+    case IA_INVOKE_OBJ:    return "Invoke";
+    case IA_WIELD_OBJ:     return "Wield";
+    case IA_WEAR_OBJ:      return (let == 'P') ? "Put on" : "Wear";
+    case IA_SWAPWEAPON:    return "Swap";
+    case IA_TWOWEAPON:     return "Two-weapon";
+    case IA_ZAP_OBJ:       return "Zap";
+    case IA_WHATIS_OBJ:    return "What is";
+    default:               return txt;
+    }
+}
+#endif
+
 staticfn void
 ia_addmenu(winid win, int act, char let, const char *txt)
 {
@@ -130,6 +172,10 @@ ia_addmenu(winid win, int act, char let, const char *txt)
     int clr = NO_COLOR;
 
     any = cg.zeroany;
+#ifdef VULTURES_GRAPHICS
+    if (WINDOWPORT(vultures))
+        txt = ia_terse(act, let, txt);
+#endif
     any.a_int = act;
     add_menu(win, &nul_glyphinfo, &any, let, 0,
              ATR_NONE, clr, txt, MENU_ITEMFLAGS_NONE);

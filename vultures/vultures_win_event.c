@@ -1743,6 +1743,18 @@ int vultures_eventh_objwin(struct window* handler, struct window* target,
                     return V_EVENT_HANDLED_REDRAW;
                 }
             }
+
+            /* a right click on an item of a pick-one list picks it, like a
+             * left click.  The inventory is such a list: the game answers a
+             * pick with its menu of things to do with the item */
+            else if (event->button.button == SDL_BUTTON_RIGHT &&
+                     handler != target && target->v_type == V_WINTYPE_OBJITEM &&
+                     handler->select_how == PICK_ONE)
+            {
+                select_option(handler, target, -1);
+                *(int*)result = V_MENU_ACCEPT;
+                return V_EVENT_HANDLED_FINAL;
+            }
             break;
 
         case SDL_KEYDOWN:

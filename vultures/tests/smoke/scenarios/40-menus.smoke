@@ -17,6 +17,19 @@ shot inventory
 key Escape
 sleep 1
 
+# a right click on an item in the inventory opens the game's menu of things
+# to do with it; the apple is the fifth and last item
+key i
+sleep 1
+rclickat 500 530
+sleep 1
+shot itemactions
+key d
+wait You drop
+key comma
+wait apple
+sleep 1
+
 key D
 sleep 1
 shot drop
