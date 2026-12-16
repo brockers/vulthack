@@ -1347,7 +1347,26 @@ int vultures_eventh_dropdown(struct window* handler, struct window* target,
         }
     }
 
-    /* keypresses or clicks outside the menu cancel it */
+    else if (event->type == SDL_KEYDOWN)
+    {
+        struct window * button;
+
+        /* shift on its own is the start of a capital letter */
+        if (event->key.keysym.sym >= SDLK_NUMLOCK && event->key.keysym.sym <= SDLK_COMPOSE)
+            return V_EVENT_HANDLED_NOREDRAW;
+
+        /* entries can have a key of their own */
+        for (button = handler->first_child; button; button = button->sib_next)
+        {
+            if (button->accelerator && event->key.keysym.unicode == (unsigned char)button->accelerator)
+            {
+                *(int*)result = button->menu_id;
+                return V_EVENT_HANDLED_FINAL;
+            }
+        }
+    }
+
+    /* other keypresses or clicks outside the menu cancel it */
     if (event->type == SDL_KEYDOWN || event->type == SDL_MOUSEBUTTONUP  || event->type == SDL_VIDEORESIZE)
     {
         *(int*)result = 0;
@@ -1752,7 +1771,7 @@ int vultures_eventh_objwin(struct window* handler, struct window* target,
                      handler->select_how == PICK_ONE)
             {
                 select_option(handler, target, -1);
-                *(int*)result = V_MENU_ACCEPT;
+                *(int*)result = V_MENU_CONTEXT;
                 return V_EVENT_HANDLED_FINAL;
             }
             break;

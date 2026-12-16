@@ -40,7 +40,8 @@ enum hotspots {
 
     V_INV_NEXTPAGE,
     V_INV_PREVPAGE,
-    V_INV_CLOSE
+    V_INV_CLOSE,
+    V_MENU_CONTEXT      /* accepted with a right click on an item */
 };
 
 
@@ -81,6 +82,9 @@ extern int vultures_eventh_menu(struct window* handler, struct window* target,
                                 void* result, SDL_Event* event);
 extern int vultures_eventh_input(struct window* handler, struct window* target,
                                  void* result, SDL_Event* event);
+/* scroll a list of items to the given column */
+extern void vultures_update_invscroll(struct window * win, int newpos);
+
 extern int vultures_eventh_dropdown(struct window* handler, struct window* target,
                                     void* result, SDL_Event* event);
 

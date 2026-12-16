@@ -10,6 +10,10 @@
 
 extern struct window_procs vultures_procs;
 
+/* set by the game while it shows a list of carried items in order to offer
+ * things to do with the one picked: 1, or 2 if it is the full inventory */
+extern int vultures_item_actions;
+
 
 extern void win_vultures_init(int);
 

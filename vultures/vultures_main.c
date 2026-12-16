@@ -40,6 +40,10 @@
 #include "vultures_mou.h"
 #include "vultures_opt.h"
 
+/* WIN_ERR for functions that have a parameter called winid: there the macro,
+ * "((winid) -1)", is not a cast but a subtraction */
+#define V_NO_WINDOW (-1)
+
 
 
 /* Interface definition, for windows.c */
@@ -594,6 +598,63 @@ void vultures_end_menu(int winid, const char *prompt)
 
 
 
+/* Right-clicking an item in the inventory: the game answers the pick with a
+ * second menu, of things to do with the item.  That one is shown as a dropdown
+ * at the mouse, over the inventory, and the inventory returns afterwards. */
+int vultures_item_actions = 0;
+static int vultures_itemlist_winid = V_NO_WINDOW;   /* list left open under the dropdown */
+static int vultures_inventory_reopen = 0;       /* show the inventory at the next command */
+static int vultures_inventory_firstcol = 0;     /* how far it was scrolled */
+
+
+/* close the item list that was left open under a dropdown */
+static void vultures_close_itemlist(void)
+{
+    if (vultures_itemlist_winid != V_NO_WINDOW)
+        vultures_hide_window(vultures_get_window(vultures_itemlist_winid));
+    vultures_itemlist_winid = V_NO_WINDOW;
+}
+
+
+/* let the user pick one entry of a menu from a dropdown at the mouse position */
+static int vultures_select_dropdown(struct window * win, menu_item ** menu_list)
+{
+    struct window * menu, * elem, * button;
+    int choice = 0, n = 0;
+
+    menu = vultures_create_window_internal(0, NULL, V_WINTYPE_DROPDOWN);
+    for (elem = win->first_child; elem; elem = elem->sib_next)
+    {
+        if (elem->v_type != V_WINTYPE_OPTION)
+            continue;
+        button = vultures_create_button(menu, elem->caption, ++n);
+        button->accelerator = elem->accelerator;
+    }
+    vultures_layout_dropdown(menu);
+
+    vultures_event_dispatcher(&choice, V_RESPOND_INT, menu);
+
+    vultures_destroy_window_internal(menu);
+
+    if (choice <= 0)
+        return -1;
+
+    for (elem = win->first_child; elem; elem = elem->sib_next)
+        if (elem->v_type == V_WINTYPE_OPTION && --choice == 0)
+            break;
+    if (!elem)
+        return -1;
+
+    *menu_list = malloc(sizeof(menu_item));
+    (*menu_list)[0].item = cg.zeroany;
+    (*menu_list)[0].item.a_void = elem->menu_id_v;
+    (*menu_list)[0].count = -1;
+    (*menu_list)[0].itemflags = MENU_ITEMFLAGS_NONE;
+    return 1;
+}
+
+
+
 int vultures_select_menu(int winid, int how, menu_item ** menu_list)
 {
     struct window *win, *win_elem;
@@ -607,6 +668,14 @@ int vultures_select_menu(int winid, int how, menu_item ** menu_list)
 
     win->select_how = how;
     *menu_list = NULL; /* realloc blows up if this contains a random memory location */
+
+    /* an item was just right-clicked; this is the menu of what to do with it */
+    if (vultures_itemlist_winid != V_NO_WINDOW && how == PICK_ONE)
+    {
+        n_selected = vultures_select_dropdown(win, menu_list);
+        vultures_close_itemlist();
+        return n_selected;
+    }
 
     if ((winid == WIN_INVEN && how == PICK_NONE && vultures_opts.use_standard_inventory) ||
         (winid != WIN_INVEN && vultures_opts.use_standard_object_menus))
@@ -674,6 +743,11 @@ int vultures_select_menu(int winid, int how, menu_item ** menu_list)
         win->need_redraw = 1;
 
         vultures_layout_itemwin(win);
+
+        /* back in the inventory after doing something with an item */
+        if (vultures_item_actions == 2 && vultures_inventory_firstcol > 0)
+            vultures_update_invscroll(win, vultures_inventory_firstcol);
+        vultures_inventory_firstcol = 0;
     }
 
 
@@ -681,7 +755,18 @@ int vultures_select_menu(int winid, int how, menu_item ** menu_list)
 
     /* don't destroy the window here, nethack will either call destroy_nhwindow on it
      * or re-use it and call start_menu. However we do need to get it off the screen */
-    vultures_hide_window(win);
+    if (response == V_MENU_CONTEXT && vultures_item_actions)
+    {
+        /* ... except when a dropdown is about to open on top of it */
+        vultures_itemlist_winid = winid;
+        if (vultures_item_actions == 2)
+        {
+            vultures_inventory_reopen = 1;
+            vultures_inventory_firstcol = win->pd.ow_firstcol;
+        }
+    }
+    else
+        vultures_hide_window(win);
 
     /* nothing selected, because the window was canceled or no selection was requested */
     if (response == V_MENU_CANCEL || how == PICK_NONE)
@@ -747,7 +832,7 @@ void vultures_putstr(int winid, int attr, const char *str)
         return;
 
     /* Display error messages immediately */
-    if (winid == WIN_ERR)
+    if (winid == V_NO_WINDOW)
     {
         vultures_messagebox(str);
         return;
@@ -834,6 +919,26 @@ int vultures_nhgetch(void)
 int vultures_nh_poskey(coordxy *x, coordxy *y, int *mod)
 {
     vultures_event result = {-1,-1,0};
+
+    /* the game wants a new command, so what was chosen for an item in the
+     * inventory is done (or was cancelled): go back to the inventory */
+    if (vultures_inventory_reopen && program_state.input_state == commandInp)
+    {
+        char key = cmd_from_func(ddoinv);
+
+        vultures_inventory_reopen = 0;
+        vultures_close_itemlist();
+
+        if (key && gi.invent)
+        {
+            /* show the result of the action behind it */
+            vultures_draw_windows(vultures_get_window(0));
+            vultures_refresh_window_region();
+            *x = *y = 0;
+            return key;
+        }
+        vultures_inventory_firstcol = 0;
+    }
 
     /* Play ambient music or sound effects */
     vultures_play_ambient_sound(0);

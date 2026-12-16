@@ -17,17 +17,36 @@ shot inventory
 key Escape
 sleep 1
 
-# a right click on an item in the inventory opens the game's menu of things
-# to do with it; the apple is the fifth and last item
+# a right click on an item in the inventory opens a dropdown of things to do
+# with it at the mouse, over the inventory.  Some heroes start with a lamp,
+# which moves the list: this is the apple if she has one, or else the food
+# ration, and the dropdown is the same for both
 key i
 sleep 1
-rclickat 500 530
+rclickat 500 480
 sleep 1
 shot itemactions
-key d
+
+# Escape closes only the dropdown, so the next right click finds the inventory
+key Escape
+sleep 1
+shot cancelled
+rclickat 500 480
+sleep 1
+
+# "Drop", the second entry
+clickat 520 523
 wait You drop
-key comma
-wait apple
+sleep 1
+shot afterdrop
+
+# the inventory is back: "b" picks the dagger in it, "w" wields that
+key b
+sleep 1
+key w
+wait dagger
+sleep 1
+key Escape
 sleep 1
 
 key D
