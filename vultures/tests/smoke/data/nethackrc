@@ -7,3 +7,4 @@ OPTIONS=number_pad:0,runmode:teleport,!timed_delay
 # The interface shows extended commands as a menu, which is awkward to script.
 BIND={:wizloaddes
 BIND=&:wizloadlua
+BIND=}:wizintrinsic

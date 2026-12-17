@@ -2087,7 +2087,7 @@ static int vultures_scrollto(struct window * win, int scrolltype, int scrolldir)
 {
     struct window *child, *firstvisible, *scrollbar;
     int height = 0;
-    int scroll_top, offset, scrollpos;
+    int scroll_top, offset, scrollpos, viewheight;
 
     offset = vultures_winelem.border_top->h;
     if (win->caption)
@@ -2125,6 +2125,9 @@ static int vultures_scrollto(struct window * win, int scrolltype, int scrolldir)
     height += vultures_get_lineheight(V_FONT_MENU);
     height -= offset;
 
+    /* the scrollbar is exactly as tall as the visible part of the list */
+    viewheight = scrollbar->h;
+
 
     switch (scrolltype)
     {
@@ -2137,7 +2140,7 @@ static int vultures_scrollto(struct window * win, int scrolltype, int scrolldir)
             else
             {
                 if (firstvisible->sib_next && firstvisible->sib_next->scrollable &&
-                    (firstvisible->y-offset < height - V_MENU_MAXHEIGHT))
+                    (firstvisible->y-offset < height - viewheight))
                     scroll_top = firstvisible->sib_next->y;
                 else
                     scroll_top = firstvisible->y;
@@ -2149,20 +2152,20 @@ static int vultures_scrollto(struct window * win, int scrolltype, int scrolldir)
             if (scrolldir < 0)
             {
                 while (child && child->sib_prev && child->scrollable &&
-                       child->y > (firstvisible->y - V_MENU_MAXHEIGHT))
+                       child->y > (firstvisible->y - viewheight))
                     child = child->sib_prev;
 
-                if (child->y < (firstvisible->y - V_MENU_MAXHEIGHT))
+                if (child->y < (firstvisible->y - viewheight))
                     scroll_top = child->sib_next->y;
             }
             else
             {
                 while (child && child->sib_next && child->scrollable &&
-                       child->y < (firstvisible->y + V_MENU_MAXHEIGHT) &&
-                       (child->y-offset < height - V_MENU_MAXHEIGHT))
+                       child->y < (firstvisible->y + viewheight) &&
+                       (child->y-offset < height - viewheight))
                     child = child->sib_next;
 
-                if (child->y > (firstvisible->y + V_MENU_MAXHEIGHT))
+                if (child->y > (firstvisible->y + viewheight))
                     scroll_top = child->sib_prev->y;
                 else
                     scroll_top = child->y;
@@ -2171,7 +2174,7 @@ static int vultures_scrollto(struct window * win, int scrolltype, int scrolldir)
 
         case V_SCROLL_PAGE_ABS:
         case V_SCROLL_PIXEL_ABS:
-            scroll_top = V_MENU_MAXHEIGHT * scrolldir;
+            scroll_top = viewheight * scrolldir;
 
             if (scrolltype == V_SCROLL_PIXEL_ABS)
                 scroll_top = scrolldir - offset;
@@ -2182,7 +2185,7 @@ static int vultures_scrollto(struct window * win, int scrolltype, int scrolldir)
                 child = child->sib_next;
 
             while (child->sib_next && ((child->y - offset) < scroll_top) &&
-                   child->scrollable && (child->y-offset < height - V_MENU_MAXHEIGHT))
+                   child->scrollable && (child->y-offset < height - viewheight))
                 child = child->sib_next;
 
             if (child->y - offset > scroll_top)
@@ -2192,7 +2195,7 @@ static int vultures_scrollto(struct window * win, int scrolltype, int scrolldir)
             break;
     }
 
-    scrollpos = ((scroll_top - offset) * 8192.0 / (height - V_MENU_MAXHEIGHT));
+    scrollpos = ((scroll_top - offset) * 8192.0 / (height - viewheight));
     scrollbar->pd.scrollpos = scrollpos;
 
     win->need_redraw = 1;

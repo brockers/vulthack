@@ -1098,7 +1098,7 @@ static int vultures_draw_scrollbar(struct window * win)
 
     /* draw scroll indicator */
 
-    /* for menus that are only _very_ slightly longer than V_MENU_MAXHEIGHT
+    /* for menus that are only _very_ slightly longer than the space they get
      * failing to consider spacing between menu elements will lead to scrollps valies
      * that are substantially larger than 8192 (100%). That's OK for the main
      * menu area (desired even), but not for the scroll indicator */
@@ -1281,6 +1281,7 @@ int vultures_draw_menu(struct window * win)
     int clip_bottom;
     int totalheight; /* viewable and total height of *scrolled elements* */
     int scrollpos = 0;
+    int viewheight = 0;
     int min_y = 99999, max_y = 0;
 
     /* draw the window + title */
@@ -1305,7 +1306,11 @@ int vultures_draw_menu(struct window * win)
         }
 
         if (winelem->v_type == V_WINTYPE_SCROLLBAR)
+        {
+            /* the scrollbar is exactly as tall as the visible part of the list */
             scrollpos = winelem->pd.scrollpos;
+            viewheight = winelem->h;
+        }
 
         winelem = winelem->sib_next;
     }
@@ -1324,7 +1329,7 @@ int vultures_draw_menu(struct window * win)
     /* add one line extra space, to make sure the last element can be scrolled into view */
                  vultures_get_lineheight(V_FONT_MENU); 
 
-    scrolloffset = (scrollpos * (totalheight - V_MENU_MAXHEIGHT)) / 8192.0;
+    scrolloffset = (scrollpos * (totalheight - viewheight)) / 8192.0;
 
 
     winelem = win->first_child;
@@ -1889,19 +1894,60 @@ int vultures_get_menuitem_width(struct window *item, int colwidths[8])
 
 
 
+/* Put the entries of a menu, from first on, into columns that are at most colheight tall, and
+ * return how many columns that takes.  used_height is set to the height of the
+ * tallest one.  colstep is the distance from one column to the next. */
+static int vultures_flow_menu(struct window *first, int colheight, int colstep,
+                              int left, int top, int *used_height)
+{
+    struct window *winelem, *next;
+    int columns = 1, y = 0, needed;
+
+    *used_height = 0;
+
+    for (winelem = first; winelem; winelem = winelem->sib_next)
+    {
+        if (!winelem->scrollable)
+            continue;
+
+        /* a heading must not be left behind at the bottom of a column */
+        needed = winelem->h + 4;
+        next = winelem->sib_next;
+        if (winelem->v_type == V_WINTYPE_TEXT && next && next->scrollable)
+            needed += next->h + 4;
+
+        if (y > 0 && y + needed > colheight)
+        {
+            columns++;
+            y = 0;
+        }
+
+        winelem->x = left + (columns - 1) * colstep;
+        winelem->y = top + y;
+
+        y += winelem->h + 4;
+        if (y > *used_height)
+            *used_height = y;
+    }
+
+    return columns;
+}
+
+
 void vultures_layout_menu(struct window *win)
 {
-    struct window *winelem, *tmp, *coltxt;
+    struct window *winelem, *tmp, *coltxt, *first;
     char *start, *sep;
     int i;
 
     int btncount = 0, btn_maxwidth = 0, btn_totalwidth = 0;
     int need_scrollbar = 0, enlarge_buttons = 0;
-    int elem_maxwidth = 0;
+    int elem_maxwidth = 0, multicol_width = 0;
     int saved_scrollpos = 0;
     int pos_x = 0;
 
-    int height = 0;
+    int height = 0, maxheight, colheight;
+    int columns, maxcolumns, colstep;
     int width = 0;
     int offset_left = vultures_winelem.border_left->w;
     int offset_top = vultures_winelem.border_top->h;
@@ -1914,6 +1960,12 @@ void vultures_layout_menu(struct window *win)
         offset_top += 2 * vultures_text_height(V_FONT_HEADLINE, win->caption);
         width = vultures_text_length(V_FONT_HEADLINE, win->caption);
     }
+
+    /* the list may fill the screen, less the title, buttons and borders
+     * (see the end of this function) and some space around the window */
+    maxheight = win->parent->h - 2 * V_MENU_MARGIN - offset_top -
+                (15 + vultures_get_lineheight(V_FONT_MENU)) -
+                vultures_winelem.border_bottom->h;
 
     winelem = win->first_child;
     while (winelem)
@@ -1960,7 +2012,7 @@ void vultures_layout_menu(struct window *win)
             default: break;
         }
 
-        if (height > V_MENU_MAXHEIGHT)
+        if (height > maxheight)
             need_scrollbar = 1;
 
         winelem = winelem->sib_next;
@@ -1978,11 +2030,73 @@ void vultures_layout_menu(struct window *win)
                      elem_maxwidth : (colstart[7] + colwidths[7]);
     elem_maxwidth += 5;
 
+    /* a list of choices that is too long for the screen goes into several
+     * columns side by side; it is only scrolled if those do not fit either */
+    if (need_scrollbar && !win->content_is_text)
+    {
+        int option_width = colstart[7] + colwidths[7];
+        int intro_width = 0, intro_height = 0;
+
+        for (winelem = win->first_child; winelem; winelem = winelem->sib_next)
+            if (winelem->v_type == V_WINTYPE_OPTION && winelem->w > option_width)
+                option_width = winelem->w;
+
+        /* introductory lines that are wider than the choices stay above the
+         * columns, where they can use the whole width */
+        for (first = win->first_child;
+             first && first->v_type == V_WINTYPE_TEXT && first->w > option_width;
+             first = first->sib_next)
+        {
+            intro_width = (intro_width > first->w) ? intro_width : first->w;
+            intro_height += first->h + 4;
+        }
+
+        /* other lines among the choices need to fit in a column, too */
+        for (winelem = first; winelem; winelem = winelem->sib_next)
+            if (winelem->scrollable && winelem->w > option_width)
+                option_width = winelem->w;
+
+        colstep = option_width + 5 + V_MENU_COLUMN_GAP;
+        maxcolumns = (win->parent->w - 2 * V_MENU_MARGIN - offset_left -
+                      vultures_winelem.border_right->w + V_MENU_COLUMN_GAP) / colstep;
+        columns = vultures_flow_menu(first, maxheight - intro_height, colstep,
+                                     offset_left, offset_top + intro_height, &colheight);
+
+        if (columns <= maxcolumns)
+        {
+            /* find the lowest height that needs no more columns than that,
+             * so that they all end up about equally long */
+            for (i = (height - intro_height) / columns; i < maxheight - intro_height; i += 4)
+                if (vultures_flow_menu(first, i, colstep, offset_left,
+                                       offset_top + intro_height, &colheight) <= columns)
+                    break;
+            if (i >= maxheight - intro_height)
+                vultures_flow_menu(first, maxheight - intro_height, colstep, offset_left,
+                                   offset_top + intro_height, &colheight);
+
+            height = intro_height + colheight;
+            elem_maxwidth = option_width + 5;
+            multicol_width = columns * colstep - V_MENU_COLUMN_GAP;
+            if (multicol_width < intro_width + 5)
+                multicol_width = intro_width + 5;
+            need_scrollbar = 0;
+        }
+        else
+            /* back to a single column */
+            vultures_flow_menu(win->first_child, height + 1, colstep, offset_left,
+                               offset_top, &colheight);
+    }
+
     /* no need for spacing after the last button */
     btn_totalwidth -= 10;
 
-    width = (width > elem_maxwidth) ? width : elem_maxwidth;
-    elem_maxwidth = width;
+    if (multicol_width)
+        width = (width > multicol_width) ? width : multicol_width;
+    else
+    {
+        width = (width > elem_maxwidth) ? width : elem_maxwidth;
+        elem_maxwidth = width;
+    }
 
     if (width < btn_totalwidth)
         width = btn_totalwidth;
@@ -1992,13 +2106,13 @@ void vultures_layout_menu(struct window *win)
     {
         winelem = vultures_create_window_internal(0, win, V_WINTYPE_SCROLLBAR);
         winelem->w = vultures_winelem.scrollbar->w;
-        winelem->h = V_MENU_MAXHEIGHT;
+        winelem->h = maxheight;
         winelem->x = offset_left + width + 5;
         winelem->y = offset_top;
         winelem->pd.scrollpos = saved_scrollpos;
 
         width += winelem->w + 5;
-        height = V_MENU_MAXHEIGHT;
+        height = maxheight;
     }
 
     /* if the menu elements are large enough, we enlarge all the

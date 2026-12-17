@@ -23,7 +23,7 @@ sleep 1
 # ration, and the dropdown is the same for both
 key i
 sleep 1
-rclickat 500 480
+rclickat 600 560
 sleep 1
 shot itemactions
 
@@ -31,11 +31,11 @@ shot itemactions
 key Escape
 sleep 1
 shot cancelled
-rclickat 500 480
+rclickat 600 560
 sleep 1
 
 # "Drop", the second entry
-clickat 520 523
+clickat 620 603
 wait You drop
 sleep 1
 shot afterdrop
@@ -65,6 +65,15 @@ sleep 1
 key O
 sleep 1
 shot options
+key Next
+sleep 1
+shot optionspage
+key End
+sleep 1
+shot optionsend
+key Home
+sleep 1
+shot optionshome
 key Escape
 sleep 1
 
@@ -72,6 +81,17 @@ key ctrl+p
 sleep 1
 shot history
 key Escape
+sleep 1
+
+# a list that is too long for the window goes into columns side by side
+key braceright
+sleep 1
+shot columns
+# "stealthy", near the top of the third column, and "Accept"
+clickat 766 178
+sleep 1
+clickat 565 792
+wait Timeout for stealthy
 sleep 1
 
 hero 39 10

@@ -77,8 +77,8 @@ Things to know:
 - The interface turns the movement keys to suit the tilted map: "l" moves
   the hero right on the screen, which is north-east on the map.  See
   scenarios/20-move.smoke.
-- Clicks have to land inside the window: with a 1000x700 window that is
-  about eight squares either way along a row or column.
+- Clicks have to land inside the window: with a 1200x860 window that is
+  about ten squares either way along a row or column.
 - A click that travels stops beside a monster in the way; keep travel
   clicks clear of the newt on the test level.
 - Keys sent while a dialog is still opening are not lost, but a "sleep 1"

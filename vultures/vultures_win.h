@@ -57,7 +57,10 @@
 #define V_FILENAME_MINIMAPBG            "minimapbg"
 
 
-#define V_MENU_MAXHEIGHT  450
+/* space kept free around a menu that is as large as the screen allows */
+#define V_MENU_MARGIN  20
+/* space between the columns of a menu that is too long for a single one */
+#define V_MENU_COLUMN_GAP  24
 
 
 /* Font indices. Currently, there're only 2 fonts (large & small). */
