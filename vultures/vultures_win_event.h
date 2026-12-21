@@ -41,7 +41,8 @@ enum hotspots {
     V_INV_NEXTPAGE,
     V_INV_PREVPAGE,
     V_INV_CLOSE,
-    V_MENU_CONTEXT      /* accepted with a right click on an item */
+    V_MENU_CONTEXT,     /* accepted with a right click on an item */
+    V_MENU_DETAILS      /* the "?" button: not a result, it swaps short and long texts */
 };
 
 

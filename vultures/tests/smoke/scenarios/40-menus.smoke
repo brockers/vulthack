@@ -49,11 +49,22 @@ sleep 1
 key Escape
 sleep 1
 
+# "Auto-select" is for the menu as a whole and sits centred below the types
+# of items.  With it, "d" for the food drops what she has left of that (the
+# apple or the food ration, see above), and only that, with no second menu
+# to pick it from.  (No click on it here: how tall this menu is
+# depends on what the hero happens to start with.  The layout has unit
+# tests.)
 key D
 sleep 1
 shot drop
-key Escape
-key Escape
+key A
+key d
+key Return
+wait You drop
+# and nothing else: with all types she would try her armour, too
+refute You cannot drop
+refute You drop a +
 sleep 1
 
 key numbersign
@@ -92,6 +103,66 @@ clickat 766 178
 sleep 1
 clickat 565 792
 wait Timeout for stealthy
+sleep 1
+
+# the naming menu has one word for each choice; "?" swaps the words for the
+# whole phrases, in place, and back
+key C
+sleep 1
+shot naming
+key question
+sleep 1
+shot naminglong
+key question
+sleep 1
+shot namingshort
+key m
+wait For instructions
+sleep 1
+key Escape
+sleep 1
+# with the phrases the menu is wider: this click is on "a monster" then,
+# and beside the menu while it shows the words
+key C
+sleep 1
+key question
+sleep 1
+clickat 450 352
+wait For instructions
+sleep 1
+key Escape
+sleep 1
+
+# the loot menu has one word for each choice, too, and "?" swaps them the
+# same way; ":" then looks into the chest
+key n
+key u
+key u
+key u
+hero 40 7
+key bar
+sleep 1
+key y
+sleep 1
+shot loot
+key question
+sleep 1
+shot lootlong
+key question
+sleep 1
+key colon
+wait chest is empty
+sleep 1
+shot lootagain
+key Escape
+sleep 1
+key b
+key b
+key b
+key y
+# both things she dropped lie here now, and are listed in a window
+sleep 1
+key Escape
 sleep 1
 
 hero 39 10

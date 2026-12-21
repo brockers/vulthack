@@ -193,6 +193,8 @@ void vultures_destroy_window_internal(struct window * win)
     /* free up alloced resources */
     if (win->caption)
         free(win->caption);
+    if (win->alt_caption)
+        free(win->alt_caption);
 
     /* we may want to restore the background before deleting it */
     if (win->visible && win->background && win->autobg)
@@ -1902,7 +1904,7 @@ void vultures_layout_menu(struct window *win)
 
     int btncount = 0, btn_maxwidth = 0, btn_totalwidth = 0;
     int need_scrollbar = 0, enlarge_buttons = 0;
-    int elem_maxwidth = 0, multicol_width = 0;
+    int elem_maxwidth = 0, multicol_width = 0, content_width;
     int saved_scrollpos = 0;
     int pos_x = 0;
 
@@ -2012,6 +2014,7 @@ void vultures_layout_menu(struct window *win)
                 entries[i].w = winelem->w;
                 entries[i].h = winelem->h;
                 entries[i].is_text = (winelem->v_type != V_WINTYPE_OPTION);
+                entries[i].is_footer = winelem->is_footer;
                 i++;
             }
 
@@ -2052,6 +2055,9 @@ void vultures_layout_menu(struct window *win)
     if (width < btn_totalwidth)
         width = btn_totalwidth;
 
+    /* the space the entries have, without a scrollbar */
+    content_width = width;
+
     /* add the scrollbar */
     if (need_scrollbar)
     {
@@ -2088,6 +2094,9 @@ void vultures_layout_menu(struct window *win)
             pos_x += winelem->w + 10;
             winelem->y = height + offset_top + 1;
         }
+        else if (winelem->is_footer)
+            /* an entry for the menu as a whole: centred, at its own width */
+            winelem->x = vultures_centred(offset_left, content_width, winelem->w);
         else if (winelem->v_type == V_WINTYPE_OPTION)
             winelem->w = elem_maxwidth;
 

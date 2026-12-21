@@ -499,14 +499,18 @@ void vultures_add_menu(int winid, const glyph_info *glyphinfo,
                        char accelerator, char groupacc, int attr,
                        int clr UNUSED, const char *str, unsigned int itemflags)
 {
-    vultures_add_menu_item(winid, glyphinfo ? glyphinfo->glyph : NO_GLYPH,
-                           identifier, accelerator, groupacc, attr, str,
-                           (itemflags & MENU_ITEMFLAGS_SELECTED) != 0);
+    struct window * elem;
+
+    elem = vultures_add_menu_item(winid, glyphinfo ? glyphinfo->glyph : NO_GLYPH,
+                                  identifier, accelerator, groupacc, attr, str,
+                                  (itemflags & MENU_ITEMFLAGS_SELECTED) != 0);
+    if (elem && (itemflags & MENU_ITEMFLAGS_VULTURES_FOOTER))
+        elem->is_footer = 1;
 }
 
 
 /* the same for our own menus, which have a glyph number at most */
-void vultures_add_menu_item(int winid, int glyph, const ANY_P * identifier,
+struct window * vultures_add_menu_item(int winid, int glyph, const ANY_P * identifier,
                             char accelerator, char groupacc UNUSED, int attr UNUSED,
                             const char *str, boolean preselected)
 {
@@ -515,7 +519,7 @@ void vultures_add_menu_item(int winid, int glyph, const ANY_P * identifier,
     struct window * elem;
 
     if (!win)
-        return;
+        return NULL;
 
     /* no identifier means we have a text item */
     if (!identifier || !identifier->a_void)
@@ -541,8 +545,22 @@ void vultures_add_menu_item(int winid, int glyph, const ANY_P * identifier,
     elem->scrollable = 1;
 
     if (str)
-        elem->caption = strdup(str);
+    {
+        /* a short text to show and a long one for "?", or just one text */
+        const char *longtxt = vultures_menu_text_long(str);
+        size_t len = vultures_menu_text_short_len(str);
 
+        elem->caption = malloc(len + 1);
+        if (!elem->caption)
+            OOM(1);
+        memcpy(elem->caption, str, len);
+        elem->caption[len] = '\0';
+
+        if (longtxt)
+            elem->alt_caption = strdup(longtxt);
+    }
+
+    return elem;
 }
 
 
@@ -589,6 +607,15 @@ void vultures_end_menu(int winid, const char *prompt)
                 sprintf(str, "[%c] - %s", win_elem->accelerator, win_elem->caption);
                 free(win_elem->caption);
                 win_elem->caption = str;
+            }
+
+            /* and of the long text that "?" shows in its place */
+            if (win_elem->alt_caption && win_elem->accelerator)
+            {
+                str = malloc(strlen(win_elem->alt_caption) + 7);
+                sprintf(str, "[%c] - %s", win_elem->accelerator, win_elem->alt_caption);
+                free(win_elem->alt_caption);
+                win_elem->alt_caption = str;
             }
 
             win_elem = win_elem->sib_next;
@@ -725,6 +752,15 @@ int vultures_select_menu(int winid, int how, menu_item ** menu_list)
             vultures_create_button(win, "Accept", V_MENU_ACCEPT);
             vultures_create_button(win, "Cancel", V_MENU_CANCEL);
         }
+
+        /* entries with a long text besides the short one: "?" swaps them */
+        win->long_texts = 0;
+        for (win_elem = win->first_child; win_elem; win_elem = win_elem->sib_next)
+            if (win_elem->alt_caption)
+            {
+                vultures_create_button(win, "?", V_MENU_DETAILS);
+                break;
+            }
 
         /* set up an event handler */
         win->event_handler = vultures_eventh_menu;

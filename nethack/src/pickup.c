@@ -44,6 +44,8 @@ staticfn int tip_ok(struct obj *);
 staticfn int choose_tip_container_menu(void);
 staticfn struct obj *tipcontainer_gettarget(struct obj *, boolean *);
 staticfn int tipcontainer_checks(struct obj *, struct obj *, boolean);
+staticfn const char *in_or_out_txt(char, const char *);
+staticfn const char *query_category_txt(int, const char *);
 staticfn char in_or_out_menu(const char *, struct obj *, boolean, boolean,
                            boolean, boolean);
 staticfn boolean able_to_loot(coordxy, coordxy, boolean);
@@ -1215,6 +1217,28 @@ query_objlist(const char *qstr,        /* query string */
     return n;
 }
 
+#ifdef VULTURES_GRAPHICS
+extern const char *vultures_category_menu_label(int);
+extern char *vultures_menu_text(char *, size_t, const char *, const char *);
+#endif
+
+/* the text of an entry in query_category()'s menu: Vulture has shorter
+   ones for some, and shows txt only while the menu's "?" is on */
+staticfn const char *
+query_category_txt(int key, const char *txt)
+{
+#ifdef VULTURES_GRAPHICS
+    static char buf[BUFSZ];
+
+    if (WINDOWPORT(vultures))
+        return vultures_menu_text(buf, sizeof buf,
+                                  vultures_category_menu_label(key), txt);
+#else
+    nhUse(key);
+#endif
+    return txt;
+}
+
 /*
  * For menustyle:Full.
  *
@@ -1245,6 +1269,7 @@ query_category(
             do_uncursed = FALSE, do_buc_unknown = FALSE,
             do_worn = FALSE, verify_All = FALSE;
     int num_buc_types = 0, num_justpicked = 0, clr = NO_COLOR;
+    boolean footer_A = FALSE;
 
     *pick_list = (menu_item *) 0;
     if (!olist)
@@ -1313,7 +1338,13 @@ query_category(
 
     show_a = ((qflags & ALL_TYPES) != 0 && ccount > 1);
 
-    if ((qflags & CHOOSE_ALL) != 0) {
+#ifdef VULTURES_GRAPHICS
+    /* Vulture has 'A' at the bottom instead, see below */
+    footer_A = (qflags & CHOOSE_ALL) != 0 && WINDOWPORT(vultures);
+#endif
+    if (footer_A) {
+        verify_All = (how == PICK_ANY) && ParanoidAutoAll;
+    } else if ((qflags & CHOOSE_ALL) != 0) {
         invlet = 'A';
         any = cg.zeroany;
         any.a_int = 'A';
@@ -1428,7 +1459,8 @@ query_category(
         any = cg.zeroany;
         any.a_int = 'X';
         add_menu(win, &nul_glyphinfo, &any, invlet, 0, ATR_NONE, clr,
-                 "Items of unknown Bless/Curse status",
+                 query_category_txt('X',
+                                    "Items of unknown Bless/Curse status"),
                  MENU_ITEMFLAGS_SKIPINVERT);
     }
     if (num_justpicked) {
@@ -1445,11 +1477,44 @@ query_category(
         add_menu(win, &nul_glyphinfo, &any, invlet, 0, ATR_NONE, clr,
                  tmpbuf, MENU_ITEMFLAGS_SKIPINVERT);
     }
+#ifdef VULTURES_GRAPHICS
+    if (footer_A) {
+        /* 'A' is not one more type of object: it says what to do with the
+           types that get picked.  Vulture shows it centred below them. */
+        add_menu_str(win, "");
+        any = cg.zeroany;
+        any.a_int = 'A';
+        add_menu(win, &nul_glyphinfo, &any, 'A', 0, ATR_NONE, clr,
+                 query_category_txt('A', verify_All
+                     ? "Auto-select every relevant item"
+                     : "Auto-select every relevant item (ignored unless"
+                       " some other choices are also picked)"),
+                 MENU_ITEMFLAGS_SKIPINVERT | MENU_ITEMFLAGS_VULTURES_FOOTER);
+    }
+#endif
     end_menu(win, qstr);
     n = select_menu(win, how, pick_list);
     if (n > 0) {
         assert(*pick_list != NULL);
     }
+#ifdef VULTURES_GRAPHICS
+    if (n > 1 && footer_A) {
+        /* callers count on 'A' coming first among the picks, as it does
+           when it is the first entry of the menu: menu_drop() takes an
+           'A' after the types as "drop everything" */
+        int i;
+        menu_item tmpitem;
+
+        for (i = 1; i < n; ++i)
+            if ((*pick_list)[i].item.a_int == 'A') {
+                tmpitem = (*pick_list)[i];
+                for (; i > 0; --i)
+                    (*pick_list)[i] = (*pick_list)[i - 1];
+                (*pick_list)[0] = tmpitem;
+                break;
+            }
+    }
+#endif
 
     /* handle ParanoidAutoAll by confirming 'A' choice if present */
     if (n > 0 && verify_All) {
@@ -3393,6 +3458,28 @@ menu_loot(int retry, boolean put_in)
     return n_looted ? ECMD_TIME : ECMD_OK;
 }
 
+#ifdef VULTURES_GRAPHICS
+extern const char *vultures_loot_menu_label(int);
+#endif
+
+/* the text of a choice in in_or_out_menu(): Vulture shows a single word for
+   each, the one that explain_container_prompt() knows it by, and the
+   phrase only while the menu's "?" is on */
+staticfn const char *
+in_or_out_txt(char lootchar, const char *txt)
+{
+#ifdef VULTURES_GRAPHICS
+    static char buf[BUFSZ];
+
+    if (WINDOWPORT(vultures))
+        return vultures_menu_text(buf, sizeof buf,
+                                  vultures_loot_menu_label(lootchar), txt);
+#else
+    nhUse(lootchar);
+#endif
+    return txt;
+}
+
 staticfn char
 in_or_out_menu(
     const char *prompt,
@@ -3419,47 +3506,54 @@ in_or_out_menu(
     any.a_int = 1; /* ':' */
     Sprintf(buf, "Look inside %s", thesimpleoname(obj));
     add_menu(win, &nul_glyphinfo, &any, menuselector[any.a_int], 0,
-             ATR_NONE, clr, buf, MENU_ITEMFLAGS_NONE);
+             ATR_NONE, clr, in_or_out_txt(lootchars[any.a_int], buf),
+             MENU_ITEMFLAGS_NONE);
     if (outokay) {
         any.a_int = 2; /* 'o' */
         Sprintf(buf, "take %s out", something);
         add_menu(win, &nul_glyphinfo, &any, menuselector[any.a_int], 0,
-                 ATR_NONE, clr, buf, MENU_ITEMFLAGS_NONE);
+                 ATR_NONE, clr, in_or_out_txt(lootchars[any.a_int], buf),
+                 MENU_ITEMFLAGS_NONE);
     }
     if (inokay) {
         any.a_int = 3; /* 'i' */
         Sprintf(buf, "put %s in", something);
         add_menu(win, &nul_glyphinfo, &any, menuselector[any.a_int], 0,
-                 ATR_NONE, clr, buf, MENU_ITEMFLAGS_NONE);
+                 ATR_NONE, clr, in_or_out_txt(lootchars[any.a_int], buf),
+                 MENU_ITEMFLAGS_NONE);
     }
     if (outokay) {
         any.a_int = 4; /* 'b' */
         Sprintf(buf, "%stake out, then put in", inokay ? "both; " : "");
         add_menu(win, &nul_glyphinfo, &any, menuselector[any.a_int], 0,
-                 ATR_NONE, clr, buf, MENU_ITEMFLAGS_NONE);
+                 ATR_NONE, clr, in_or_out_txt(lootchars[any.a_int], buf),
+                 MENU_ITEMFLAGS_NONE);
     }
     if (inokay) {
         any.a_int = 5; /* 'r' */
         Sprintf(buf, "%sput in, then take out",
                 outokay ? "both reversed; " : "");
         add_menu(win, &nul_glyphinfo, &any, menuselector[any.a_int], 0,
-                 ATR_NONE, clr, buf, MENU_ITEMFLAGS_NONE);
+                 ATR_NONE, clr, in_or_out_txt(lootchars[any.a_int], buf),
+                 MENU_ITEMFLAGS_NONE);
         any.a_int = 6; /* 's' */
         Sprintf(buf, "stash one item into %s", thesimpleoname(obj));
         add_menu(win, &nul_glyphinfo, &any, menuselector[any.a_int], 0,
-                 ATR_NONE, clr, buf, MENU_ITEMFLAGS_NONE);
+                 ATR_NONE, clr, in_or_out_txt(lootchars[any.a_int], buf),
+                 MENU_ITEMFLAGS_NONE);
     }
     add_menu_str(win, "");
     if (more_containers) {
         any.a_int = 7; /* 'n' */
         add_menu(win, &nul_glyphinfo, &any, menuselector[any.a_int], 0,
-                 ATR_NONE, clr, "loot next container",
+                 ATR_NONE, clr,
+                 in_or_out_txt(lootchars[any.a_int], "loot next container"),
                  MENU_ITEMFLAGS_SELECTED);
     }
     any.a_int = 8; /* 'q' */
     Strcpy(buf, alreadyused ? "done" : "do nothing");
     add_menu(win, &nul_glyphinfo, &any, menuselector[any.a_int], 0,
-             ATR_NONE, clr, buf,
+             ATR_NONE, clr, in_or_out_txt(lootchars[any.a_int], buf),
              more_containers ? MENU_ITEMFLAGS_NONE : MENU_ITEMFLAGS_SELECTED);
 
     end_menu(win, prompt);

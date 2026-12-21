@@ -16,6 +16,9 @@ des.monster({ id = "newt", x = 41, y = 12, peaceful = 1, asleep = 1 });
 -- something to pick up, one square west (39,10)
 des.object({ id = "apple", x = 38, y = 10, buc = "uncursed" });
 -- something that stands out, three squares north (40,7)
-des.object({ id = "chest", x = 39, y = 7 });
+-- it opens without a key and has nothing in it, so that looting it always
+-- goes the same way
+des.object({ id = "chest", x = 39, y = 7, locked = false, trapped = false,
+             contents = function() end });
 -- something to push, two squares west and two south (38,12)
 des.object({ id = "boulder", x = 37, y = 12 });

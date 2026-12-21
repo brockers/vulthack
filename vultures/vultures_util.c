@@ -199,6 +199,10 @@ int vultures_menu_flow(vultures_menu_entry *entries, int count, int colheight,
  * introduction: they stay above the columns, where they have the whole
  * width.
  *
+ * Entries at the end that are marked is_footer are for the menu as a whole:
+ * they go below the columns, with any lines of text right before them.
+ * Their x is left; the caller centres them once it knows the final width.
+ *
  * Returns 1 and describes the layout in result if the columns fit.  If not,
  * returns 0 with the lines in a single column, to be scrolled. */
 int vultures_menu_layout_columns(vultures_menu_entry *entries, int count,
@@ -206,16 +210,30 @@ int vultures_menu_layout_columns(vultures_menu_entry *entries, int count,
                                  int gap, int left, int top,
                                  vultures_menu_columns *result)
 {
-    int i, first, colstep, columns, maxcolumns, colheight, limit;
+    int i, first, last, colstep, columns, maxcolumns, colheight, limit;
     int option_width = min_colwidth;
     int intro_width = 0, intro_height = 0, total = 0;
+    int footer_width = 0, footer_height = 0;
 
-    for (i = 0; i < count; i++)
+    /* the footer: 'last' is where it starts */
+    for (last = count; last > 0 && entries[last-1].is_footer; last--)
+        ;
+    if (last < count)
+        while (last > 0 && entries[last-1].is_text)
+            last--;
+    for (i = last; i < count; i++)
+    {
+        if (entries[i].w > footer_width)
+            footer_width = entries[i].w;
+        footer_height += entries[i].h + V_MENU_ENTRY_SPACING;
+    }
+
+    for (i = 0; i < last; i++)
         if (!entries[i].is_text && entries[i].w > option_width)
             option_width = entries[i].w;
 
     for (first = 0;
-         first < count && entries[first].is_text && entries[first].w > option_width;
+         first < last && entries[first].is_text && entries[first].w > option_width;
          first++)
     {
         if (entries[first].w > intro_width)
@@ -224,7 +242,7 @@ int vultures_menu_layout_columns(vultures_menu_entry *entries, int count,
     }
 
     /* other lines of text among the choices need to fit in a column, too */
-    for (i = first; i < count; i++)
+    for (i = first; i < last; i++)
     {
         if (entries[i].w > option_width)
             option_width = entries[i].w;
@@ -234,17 +252,20 @@ int vultures_menu_layout_columns(vultures_menu_entry *entries, int count,
     /* 5 pixels of room to the right of the widest line */
     colstep = option_width + 5 + gap;
     maxcolumns = (maxwidth + gap) / colstep;
-    limit = maxheight - intro_height;
+    limit = maxheight - intro_height - footer_height;
 
-    columns = vultures_menu_flow(entries + first, count - first, limit, colstep,
+    columns = vultures_menu_flow(entries + first, last - first, limit, colstep,
                                  left, top + intro_height, &colheight);
 
     if (limit <= 0 || columns > maxcolumns)
     {
-        vultures_menu_flow(entries, count, intro_height + total + 1, colstep,
+        vultures_menu_flow(entries, count,
+                           intro_height + total + footer_height + 1, colstep,
                            left, top, &colheight);
         result->columns = 0;
         result->colwidth = option_width + 5;
+        if (result->colwidth < footer_width + 5)
+            result->colwidth = footer_width + 5;
         result->width = result->colwidth;
         result->height = colheight;
         return 0;
@@ -256,18 +277,145 @@ int vultures_menu_layout_columns(vultures_menu_entry *entries, int count,
     /* find the lowest height that needs no more columns than that, so
      * that they all end up about equally long */
     for (i = total / columns; i < limit; i += 4)
-        if (vultures_menu_flow(entries + first, count - first, i, colstep,
+        if (vultures_menu_flow(entries + first, last - first, i, colstep,
                                left, top + intro_height, &colheight) <= columns)
             break;
     if (i >= limit)
-        vultures_menu_flow(entries + first, count - first, limit, colstep,
+        vultures_menu_flow(entries + first, last - first, limit, colstep,
                            left, top + intro_height, &colheight);
+
+    /* the footer, one line below the other, under the columns */
+    vultures_menu_flow(entries + last, count - last, footer_height + 1, colstep,
+                       left, top + intro_height + colheight, &i);
 
     result->columns = columns;
     result->colwidth = option_width + 5;
     result->width = columns * colstep - gap;
     if (result->width < intro_width + 5)
         result->width = intro_width + 5;
-    result->height = intro_height + colheight;
+    if (result->width < footer_width + 5)
+        result->width = footer_width + 5;
+    result->height = intro_height + colheight + footer_height;
     return 1;
+}
+
+
+
+/* Put the short text label and the long text txt of a menu entry into buf
+ * as one string for add_menu, and return buf.  Without a label, or with one
+ * that says the same, that is just txt.  Text that does not fit is cut off. */
+char *vultures_menu_text(char *buf, size_t size, const char *label, const char *txt)
+{
+    size_t len;
+
+    if (!size)
+        return buf;
+    if (!txt)
+        txt = "";
+
+    if (!label || !*label || !strcmp(label, txt))
+    {
+        strncpy(buf, txt, size - 1);
+        buf[size - 1] = '\0';
+        return buf;
+    }
+
+    strncpy(buf, label, size - 1);
+    buf[size - 1] = '\0';
+    len = strlen(buf);
+
+    /* room for the separator and at least one character of the long text */
+    if (len + 2 < size)
+    {
+        buf[len++] = V_MENU_LONG_SEP;
+        strncpy(buf + len, txt, size - 1 - len);
+        buf[size - 1] = '\0';
+    }
+
+    return buf;
+}
+
+
+/* how long the short text at the start of such a string is */
+size_t vultures_menu_text_short_len(const char *str)
+{
+    const char *sep = str ? strchr(str, V_MENU_LONG_SEP) : NULL;
+
+    if (!str)
+        return 0;
+    return sep ? (size_t) (sep - str) : strlen(str);
+}
+
+
+/* the long text in such a string, or NULL if it has none */
+const char *vultures_menu_text_long(const char *str)
+{
+    const char *sep = str ? strchr(str, V_MENU_LONG_SEP) : NULL;
+
+    return (sep && sep[1]) ? sep + 1 : NULL;
+}
+
+
+/* The one-word choices of the "What do you want to name?" menu, by the key
+ * the game knows each choice by; NULL for a key that has none.  The game's
+ * own descriptions are whole phrases, which is a lot to read every time;
+ * the menu shows them while its "?" is on. */
+const char *vultures_name_menu_label(int key)
+{
+    switch (key)
+    {
+        case 'm': return "Monster";
+        case 'i': return "Item";
+        case 'o': return "Type";
+        case 'f': return "Floor";
+        case 'd': return "Discovery";
+        case 'a': return "Level";
+        default:  return NULL;
+    }
+}
+
+
+
+/* The same for the "Do what with the chest?" menu.  The words are the ones
+ * the game uses itself where it asks this without a menu
+ * (explain_container_prompt in pickup.c). */
+const char *vultures_loot_menu_label(int key)
+{
+    switch (key)
+    {
+        case ':': return "Look";
+        case 'o': return "Out";
+        case 'i': return "In";
+        case 'b': return "Both";
+        case 'r': return "Reversed";
+        case 's': return "Stash";
+        case 'n': return "Next";
+        case 'q': return "Quit";
+        default:  return NULL;
+    }
+}
+
+
+
+/* where something w wide starts when it is centred in a space that is
+ * width wide and starts at left; at left if it does not fit */
+int vultures_centred(int left, int width, int w)
+{
+    if (w >= width)
+        return left;
+    return left + (width - w) / 2;
+}
+
+
+/* Shorter texts for two entries of the "what type of objects?" menu, by the
+ * key the game knows each by; NULL for those that keep the game's text.
+ * 'A' ("Auto-select every relevant item") is the footer of that menu. */
+const char *vultures_category_menu_label(int key)
+{
+    switch (key)
+    {
+        case 'A': return "Auto-select";
+        case 'X': return "Unknown B/C/U";
+        default:  return NULL;
+    }
 }

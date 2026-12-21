@@ -1,5 +1,5 @@
 /* Unit tests for vultures_util.c: map squares and pixels, rectangles,
- * menu letters, stopping travel, menu columns */
+ * menu letters, stopping travel, menu columns, labels of the naming and loot menus */
 
 #include <string.h>
 
@@ -297,6 +297,7 @@ static void fill_entries(vultures_menu_entry *e, int count, int w)
         e[i].w = w;
         e[i].h = ROW;
         e[i].is_text = 0;
+        e[i].is_footer = 0;
         e[i].x = e[i].y = -1;
     }
 }
@@ -521,6 +522,212 @@ static void test_columns_introduction_too_tall(void)
 }
 
 
+/* an entry for the menu as a whole stays out of the columns: it goes
+ * below them, with the blank line before it */
+static void test_columns_footer(void)
+{
+    vultures_menu_entry e[12];
+    vultures_menu_columns cols;
+
+    fill_entries(e, 12, 100);
+    e[10].w = 0;
+    e[10].is_text = 1;
+    e[11].w = 80;
+    e[11].is_footer = 1;
+    CHECK_INT(vultures_menu_layout_columns(e, 12, 0, 1000, 8 * STEP, GAP, 7, 50, &cols), 1);
+    CHECK_INT(cols.columns, 2);
+    /* five and five, then the blank line and the footer */
+    CHECK_INT(cols.height, 7 * STEP);
+    CHECK_INT(cols.width, 2 * 105 + GAP);
+    CHECK_INT(e[4].y, 50 + 4 * STEP);
+    CHECK_INT(e[5].x, 7 + 105 + GAP);
+    CHECK_INT(e[9].y, 50 + 4 * STEP);
+    CHECK_INT(e[10].x, 7);
+    CHECK_INT(e[10].y, 50 + 5 * STEP);
+    CHECK_INT(e[11].x, 7);
+    CHECK_INT(e[11].y, 50 + 6 * STEP);
+
+    /* without the mark it is one more line of the second column */
+    fill_entries(e, 12, 100);
+    CHECK_INT(vultures_menu_layout_columns(e, 12, 0, 1000, 8 * STEP, GAP, 7, 50, &cols), 1);
+    CHECK_INT(cols.height, 6 * STEP);
+    CHECK_INT(e[11].x, 7 + 105 + GAP);
+}
+
+
+/* a footer that is wider than the columns sets the width, but not the
+ * width of a column */
+static void test_columns_wide_footer(void)
+{
+    vultures_menu_entry e[11];
+    vultures_menu_columns cols;
+
+    fill_entries(e, 11, 100);
+    e[10].w = 400;
+    e[10].is_footer = 1;
+    CHECK_INT(vultures_menu_layout_columns(e, 11, 0, 1000, 7 * STEP, GAP, 0, 0, &cols), 1);
+    CHECK_INT(cols.columns, 2);
+    CHECK_INT(cols.colwidth, 105);
+    CHECK_INT(cols.width, 405);
+
+    /* the footer needs its height: with room for six lines, five and five
+     * plus the footer still fit, with room for five they do not */
+    fill_entries(e, 11, 100);
+    e[10].is_footer = 1;
+    CHECK_INT(vultures_menu_layout_columns(e, 11, 0, 2 * 105 + GAP, 6 * STEP, GAP, 0, 0, &cols), 1);
+    fill_entries(e, 11, 100);
+    e[10].is_footer = 1;
+    CHECK_INT(vultures_menu_layout_columns(e, 11, 0, 2 * 105 + GAP, 5 * STEP, GAP, 0, 0, &cols), 0);
+    /* then it is the last line of the one column */
+    CHECK_INT(e[10].x, 0);
+    CHECK_INT(e[10].y, 10 * STEP);
+}
+
+
+static void test_centred(void)
+{
+    CHECK_INT(vultures_centred(10, 200, 100), 60);
+    CHECK_INT(vultures_centred(10, 200, 200), 10);
+    CHECK_INT(vultures_centred(10, 201, 100), 60);
+    /* too wide: it starts at the left, not outside */
+    CHECK_INT(vultures_centred(10, 200, 300), 10);
+}
+
+
+static void test_category_menu_labels(void)
+{
+    CHECK_STR(vultures_category_menu_label('X'), "Unknown B/C/U");
+    CHECK_STR(vultures_category_menu_label('A'), "Auto-select");
+
+    /* the others keep the game's own text */
+    CHECK_PTR(vultures_category_menu_label('B'), NULL);
+    CHECK_PTR(vultures_category_menu_label('a'), NULL);
+    CHECK_PTR(vultures_category_menu_label(0), NULL);
+}
+
+
+/* a short and a long text travel in one string and come apart again */
+static void test_menu_text_round_trip(void)
+{
+    char buf[80];
+    const char *str;
+
+    str = vultures_menu_text(buf, sizeof buf, "Monster", "a monster");
+    CHECK_PTR(str, buf);
+    CHECK_INT(vultures_menu_text_short_len(str), 7);
+    CHECK(strncmp(str, "Monster", 7) == 0);
+    CHECK_STR(vultures_menu_text_long(str), "a monster");
+}
+
+
+/* no short text, or one that says the same: just the one text */
+static void test_menu_text_single(void)
+{
+    char buf[80];
+
+    CHECK_STR(vultures_menu_text(buf, sizeof buf, NULL, "All types"), "All types");
+    CHECK_PTR(vultures_menu_text_long(buf), NULL);
+    CHECK_INT(vultures_menu_text_short_len(buf), 9);
+
+    CHECK_STR(vultures_menu_text(buf, sizeof buf, "", "All types"), "All types");
+    CHECK_STR(vultures_menu_text(buf, sizeof buf, "Drop", "Drop"), "Drop");
+    CHECK_PTR(vultures_menu_text_long(buf), NULL);
+
+    CHECK_STR(vultures_menu_text(buf, sizeof buf, NULL, NULL), "");
+    CHECK_STR(vultures_menu_text(buf, sizeof buf, "Look", NULL), "Look\001");
+    CHECK_PTR(vultures_menu_text_long(buf), NULL);
+    CHECK_INT(vultures_menu_text_short_len(buf), 4);
+
+    /* text from the game without a separator is all short text */
+    CHECK_INT(vultures_menu_text_short_len("a - a +1 spear"), 14);
+    CHECK_PTR(vultures_menu_text_long("a - a +1 spear"), NULL);
+    CHECK_INT(vultures_menu_text_short_len(""), 0);
+    CHECK_INT(vultures_menu_text_short_len(NULL), 0);
+    CHECK_PTR(vultures_menu_text_long(NULL), NULL);
+}
+
+
+/* text that does not fit is cut off inside the buffer */
+static void test_menu_text_too_long(void)
+{
+    char buf[12];
+
+    memset(buf, 'x', sizeof buf);
+    vultures_menu_text(buf, 10, "Stash", "stash one item");
+    CHECK_INT(strlen(buf), 9);
+    CHECK_INT(buf[10], 'x');
+    CHECK_INT(vultures_menu_text_short_len(buf), 5);
+    CHECK_STR(vultures_menu_text_long(buf), "sta");
+
+    /* no room for any of the long text: only the short one */
+    memset(buf, 'x', sizeof buf);
+    vultures_menu_text(buf, 7, "Stash", "stash one item");
+    CHECK_STR(buf, "Stash");
+    CHECK_INT(buf[7], 'x');
+
+    memset(buf, 'x', sizeof buf);
+    vultures_menu_text(buf, 4, "Stash", "stash one item");
+    CHECK_STR(buf, "Sta");
+    vultures_menu_text(buf, 4, NULL, "stash one item");
+    CHECK_STR(buf, "sta");
+    CHECK_INT(buf[4], 'x');
+
+    vultures_menu_text(buf, 0, "Stash", "stash one item");
+    CHECK_STR(buf, "sta");
+}
+
+
+/* every key in keys has a label of one word, and no two share one */
+static void check_labels(const char *(*label_of)(int), const char *keys)
+{
+    const char *label, *other;
+    size_t i, j;
+
+    for (i = 0; i < strlen(keys); i++)
+    {
+        label = label_of(keys[i]);
+        CHECK(label != NULL);
+        if (!label)
+            continue;
+        CHECK(strlen(label) > 0);
+        CHECK(strchr(label, ' ') == NULL);
+
+        for (j = i + 1; j < strlen(keys); j++)
+        {
+            other = label_of(keys[j]);
+            CHECK(other == NULL || strcmp(label, other) != 0);
+        }
+    }
+}
+
+
+static void test_name_menu_labels(void)
+{
+    check_labels(vultures_name_menu_label, "miofda");
+
+    CHECK_STR(vultures_name_menu_label('m'), "Monster");
+    CHECK_STR(vultures_name_menu_label('a'), "Level");
+    /* 'q' is how the game says "nothing chosen" */
+    CHECK_PTR(vultures_name_menu_label('q'), NULL);
+    CHECK_PTR(vultures_name_menu_label(0), NULL);
+}
+
+
+/* the keys are the game's own for these choices (lootchars in pickup.c) */
+static void test_loot_menu_labels(void)
+{
+    check_labels(vultures_loot_menu_label, ":oibrsnq");
+
+    CHECK_STR(vultures_loot_menu_label(':'), "Look");
+    CHECK_STR(vultures_loot_menu_label('r'), "Reversed");
+    CHECK_STR(vultures_loot_menu_label('q'), "Quit");
+
+    /* '_' fills the unused first place of the game's list of keys */
+    CHECK_PTR(vultures_loot_menu_label('_'), NULL);
+    CHECK_PTR(vultures_loot_menu_label(0), NULL);
+}
+
+
 int main(void)
 {
     RUN(test_view_centre_is_window_centre);
@@ -546,5 +753,14 @@ int main(void)
     RUN(test_columns_do_not_fit);
     RUN(test_columns_introduction);
     RUN(test_columns_introduction_too_tall);
+    RUN(test_columns_footer);
+    RUN(test_columns_wide_footer);
+    RUN(test_centred);
+    RUN(test_category_menu_labels);
+    RUN(test_menu_text_round_trip);
+    RUN(test_menu_text_single);
+    RUN(test_menu_text_too_long);
+    RUN(test_name_menu_labels);
+    RUN(test_loot_menu_labels);
     return vtest_done();
 }

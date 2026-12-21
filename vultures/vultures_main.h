@@ -34,7 +34,7 @@ extern void vultures_display_file(const char *, boolean);
 extern void vultures_start_menu(winid, unsigned long);
 extern void vultures_add_menu(winid, const glyph_info *, const ANY_P *,
 			char, char, int, int, const char *, unsigned int);
-extern void vultures_add_menu_item(winid, int, const ANY_P *,
+extern struct window * vultures_add_menu_item(winid, int, const ANY_P *,
 			char, char, int, const char *, boolean);
 extern void vultures_end_menu(winid, const char *);
 extern int vultures_select_menu(winid, int, MENU_ITEM_P **);

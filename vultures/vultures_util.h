@@ -11,6 +11,8 @@
  * whether travelling has to be stopped, how a long menu goes into columns.
  */
 
+#include <stddef.h>
+
 #include "vultures_types.h"
 
 /*
@@ -29,10 +31,25 @@ extern int vultures_rects_overlap(int ax, int ay, int aw, int ah,
                                   int bx, int by, int bw, int bh);
 extern int vultures_find_menu_accelerator(char *used_accelerators);
 
+/* A menu entry can have two texts: a short one that is shown, and a long
+ * one that the menu shows instead while its "?" is on.  The game hands
+ * both over in one string, with this character between them. */
+#define V_MENU_LONG_SEP '\001'
+
+extern char *vultures_menu_text(char *buf, size_t size, const char *label, const char *txt);
+extern size_t vultures_menu_text_short_len(const char *str);
+extern const char *vultures_menu_text_long(const char *str);
+
+extern const char *vultures_name_menu_label(int key);
+extern const char *vultures_loot_menu_label(int key);
+extern const char *vultures_category_menu_label(int key);
+extern int vultures_centred(int left, int width, int w);
+
 /* one line of a menu: a choice, or a line of text such as a heading */
 typedef struct {
     int w, h;       /* size, set by the caller */
     int is_text;    /* not a choice */
+    int is_footer;  /* for the menu as a whole: goes below the columns */
     int x, y;       /* position, set by the layout functions */
 } vultures_menu_entry;
 

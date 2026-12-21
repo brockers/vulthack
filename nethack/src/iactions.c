@@ -10,6 +10,7 @@ staticfn int item_reading_classification(struct obj *, char *);
 staticfn void ia_addmenu(winid, int, char, const char *);
 #ifdef VULTURES_GRAPHICS
 staticfn const char *ia_terse(int, char, const char *);
+extern char *vultures_menu_text(char *, size_t, const char *, const char *);
 #endif
 staticfn void itemactions_pushkeys(struct obj *, int);
 
@@ -170,11 +171,16 @@ ia_addmenu(winid win, int act, char let, const char *txt)
 {
     anything any;
     int clr = NO_COLOR;
+#ifdef VULTURES_GRAPHICS
+    char buf[BUFSZ];
+#endif
 
     any = cg.zeroany;
 #ifdef VULTURES_GRAPHICS
+    /* the sentence is still there, for while the menu's "?" is on */
     if (WINDOWPORT(vultures))
-        txt = ia_terse(act, let, txt);
+        txt = vultures_menu_text(buf, sizeof buf, ia_terse(act, let, txt),
+                                 txt);
 #endif
     any.a_int = act;
     add_menu(win, &nul_glyphinfo, &any, let, 0,

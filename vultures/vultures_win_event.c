@@ -998,6 +998,49 @@ int vultures_menu_mousescroll(struct window* handler, struct window* target, int
 }
 
 
+/* does this menu have entries with a long text besides the short one? */
+static int vultures_menu_has_long_texts(struct window * menu)
+{
+    struct window * winelem;
+
+    for (winelem = menu->first_child; winelem; winelem = winelem->sib_next)
+        if (winelem->alt_caption)
+            return 1;
+
+    return 0;
+}
+
+
+/* "?": show the long texts of the entries in place of the short ones, or
+ * the short ones again */
+static int vultures_menu_toggle_texts(struct window * menu)
+{
+    struct window * winelem;
+    char * tmp;
+
+    /* the menu changes its size: off the screen with it first */
+    vultures_hide_window(menu);
+
+    for (winelem = menu->first_child; winelem; winelem = winelem->sib_next)
+        if (winelem->alt_caption)
+        {
+            tmp = winelem->caption;
+            winelem->caption = winelem->alt_caption;
+            winelem->alt_caption = tmp;
+        }
+    menu->long_texts = !menu->long_texts;
+
+    vultures_layout_menu(menu);
+    menu->abs_x = menu->parent->abs_x + menu->x;
+    menu->abs_y = menu->parent->abs_y + menu->y;
+
+    menu->visible = 1;
+    menu->need_redraw = 1;
+
+    return V_EVENT_HANDLED_REDRAW;
+}
+
+
 /* event handler for scrollable menus */
 int vultures_eventh_menu(struct window* handler, struct window* target,
                          void* result, SDL_Event* event)
@@ -1058,6 +1101,10 @@ int vultures_eventh_menu(struct window* handler, struct window* target,
         }
 
 
+        /* a click on the "?" button */
+        else if (target->v_type == V_WINTYPE_BUTTON && target->menu_id == V_MENU_DETAILS)
+            return vultures_menu_toggle_texts(handler);
+
         /* a click on a button */
         else if (target->v_type == V_WINTYPE_BUTTON && target->menu_id)
         {
@@ -1115,7 +1162,13 @@ int vultures_eventh_menu(struct window* handler, struct window* target,
             /* a function key, but not one we recognize, wass pressed */
             return V_EVENT_HANDLED_NOREDRAW;
 
-        switch (key)
+        /* a key that picks an entry of this menu is not a menu command:
+         * ':' is "Look" in the loot menu, not a search */
+        if (key == '?' && !vultures_accel_to_win(handler, key) &&
+            vultures_menu_has_long_texts(handler))
+            return vultures_menu_toggle_texts(handler);
+
+        switch (vultures_accel_to_win(handler, key) ? 0 : key)
         {
             case MENU_PREVIOUS_PAGE:
                 return vultures_scrollto(handler, V_SCROLL_PAGE_REL, -1);
@@ -1822,7 +1875,9 @@ int vultures_eventh_objwin(struct window* handler, struct window* target,
                 /* a function or modifier key, but not one we recognize, was pressed */
                 return V_EVENT_HANDLED_NOREDRAW;
 
-            switch (key)
+            /* a key that picks an entry of this list is not a menu command:
+             * '-' is "bare hands" in the list of things to wield */
+            switch (vultures_accel_to_win(handler, key) ? 0 : key)
             {
                 case MENU_PREVIOUS_PAGE:
                     vultures_update_invscroll(handler, handler->pd.ow_firstcol - 1);

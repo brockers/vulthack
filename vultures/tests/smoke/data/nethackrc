@@ -8,3 +8,4 @@ OPTIONS=number_pad:0,runmode:teleport,!timed_delay
 BIND={:wizloaddes
 BIND=&:wizloadlua
 BIND=}:wizintrinsic
+BIND=|:loot

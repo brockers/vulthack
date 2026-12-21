@@ -44,6 +44,7 @@ typedef struct window {
     int nh_type;                   /* type assigned by nethack */
     enum wintypes v_type;
     char * caption;
+    char * alt_caption; /* menus: the text that "?" swaps with the caption */
 
     /* absolute coords; calculated before drawing */
     int abs_x, abs_y;
@@ -72,6 +73,8 @@ typedef struct window {
     unsigned is_objwin : 1; /* menus */
     unsigned hover : 1; /* object items */
     unsigned last_toggled : 1; /* object items */
+    unsigned long_texts : 1; /* menus: the entries show their long texts */
+    unsigned is_footer : 1; /* menus: an entry for the whole menu, centred below the list */
 
     int accelerator;
     SDL_Surface * image; /* various windows want to keep image data around */

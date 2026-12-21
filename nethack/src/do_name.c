@@ -6,6 +6,7 @@
 #include "hack.h"
 
 staticfn char *nextmbuf(void);
+staticfn void docallcmd_addmenu(winid, char, char, char, const char *);
 staticfn char *name_from_player(char *, const char *, const char *);
 staticfn void do_mgivenname(void);
 staticfn boolean alreadynamed(struct monst *, char *, char *) NONNULLPTRS;
@@ -494,19 +495,41 @@ call_ok(struct obj *obj)
     return GETOBJ_SUGGEST;
 }
 
+#ifdef VULTURES_GRAPHICS
+extern const char *vultures_name_menu_label(int);
+extern char *vultures_menu_text(char *, size_t, const char *, const char *);
+#endif
+
+/* add a choice to the #name menu.  Vulture shows one word for each choice
+   and the whole phrase only while the menu's "?" is on */
+staticfn void
+docallcmd_addmenu(winid win, char ch, char let, char gacc, const char *txt)
+{
+    anything any;
+#ifdef VULTURES_GRAPHICS
+    char buf[BUFSZ];
+
+    if (WINDOWPORT(vultures))
+        txt = vultures_menu_text(buf, sizeof buf,
+                                 vultures_name_menu_label(ch), txt);
+#endif
+    any = cg.zeroany;
+    any.a_char = ch;
+    add_menu(win, &nul_glyphinfo, &any, let, gacc, ATR_NONE, NO_COLOR, txt,
+             MENU_ITEMFLAGS_NONE);
+}
+
 /* #call / #name command - player can name monster or object or type of obj */
 int
 docallcmd(void)
 {
     struct obj *obj;
     winid win;
-    anything any;
     menu_item *pick_list = 0;
     struct _cmd_queue cq, *cmdq;
     char ch = 0;
     /* if player wants a,b,c instead of i,o when looting, do that here too */
     boolean abc = flags.lootabc;
-    int clr = NO_COLOR;
 
     if ((cmdq = cmdq_pop()) != 0) {
         cq = *cmdq;
@@ -519,34 +542,23 @@ docallcmd(void)
     }
     win = create_nhwindow(NHW_MENU);
     start_menu(win, MENU_BEHAVE_STANDARD);
-    any = cg.zeroany;
-    any.a_char = 'm'; /* group accelerator 'C' */
-    add_menu(win, &nul_glyphinfo, &any, abc ? 0 : any.a_char, 'C',
-             ATR_NONE, clr, "a monster", MENU_ITEMFLAGS_NONE);
+    /* group accelerator 'C' */
+    docallcmd_addmenu(win, 'm', abc ? 0 : 'm', 'C', "a monster");
     if (gi.invent) {
         /* we use y and n as accelerators so that we can accept user's
            response keyed to old "name an individual object?" prompt */
-        any.a_char = 'i'; /* group accelerator 'y' */
-        add_menu(win, &nul_glyphinfo, &any, abc ? 0 : any.a_char, 'y',
-                 ATR_NONE, clr, "a particular object in inventory",
-                 MENU_ITEMFLAGS_NONE);
-        any.a_char = 'o'; /* group accelerator 'n' */
-        add_menu(win, &nul_glyphinfo, &any, abc ? 0 : any.a_char, 'n',
-                 ATR_NONE, clr, "the type of an object in inventory",
-                 MENU_ITEMFLAGS_NONE);
+        docallcmd_addmenu(win, 'i', abc ? 0 : 'i', 'y',
+                          "a particular object in inventory");
+        docallcmd_addmenu(win, 'o', abc ? 0 : 'o', 'n',
+                          "the type of an object in inventory");
     }
-    any.a_char = 'f'; /* group accelerator ',' (or ':' instead?) */
-    add_menu(win, &nul_glyphinfo, &any, abc ? 0 : any.a_char, ',',
-             ATR_NONE, clr, "the type of an object upon the floor",
-             MENU_ITEMFLAGS_NONE);
-    any.a_char = 'd'; /* group accelerator '\' */
-    add_menu(win, &nul_glyphinfo, &any, abc ? 0 : any.a_char, '\\',
-             ATR_NONE, clr, "the type of an object on discoveries list",
-             MENU_ITEMFLAGS_NONE);
-    any.a_char = 'a'; /* group accelerator 'l' */
-    add_menu(win, &nul_glyphinfo, &any, abc ? 0 : any.a_char, 'l',
-             ATR_NONE, clr, "record an annotation for the current level",
-             MENU_ITEMFLAGS_NONE);
+    /* group accelerator ',' (or ':' instead?) */
+    docallcmd_addmenu(win, 'f', abc ? 0 : 'f', ',',
+                      "the type of an object upon the floor");
+    docallcmd_addmenu(win, 'd', abc ? 0 : 'd', '\\',
+                      "the type of an object on discoveries list");
+    docallcmd_addmenu(win, 'a', abc ? 0 : 'a', 'l',
+                      "record an annotation for the current level");
     end_menu(win, "What do you want to name?");
     if (select_menu(win, PICK_ONE, &pick_list) > 0) {
         ch = pick_list[0].item.a_char;
