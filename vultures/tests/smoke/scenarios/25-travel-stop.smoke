@@ -1,0 +1,27 @@
+# A key pressed while the hero travels stops her.  The game must not go on
+# to repeat the last command typed: that was a search here, and the game
+# complained of a "Program in disorder".
+start -D
+begin
+level vsmoke_level
+hero 40 10
+key s
+click 9 0
+key s
+sleep 1
+click -9 0
+key s
+sleep 1
+click 9 0
+key s
+sleep 1
+click -9 0
+key s
+sleep 1
+shot stopped
+# the run fails by itself if the game reports a "Program in disorder"
+
+key S
+sleep 1
+key y
+exit 0

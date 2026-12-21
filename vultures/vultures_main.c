@@ -1190,31 +1190,18 @@ void vultures_curs(winid window, int x, int y)
  * because a loop in the travel algorithm was detected */
 void vultures_get_nh_event(void)
 {
-    static point lastpos[2] = {{-1,-1}, {-1,-1}};
+    static vultures_travel_watch watch = {{{-1,-1}, {-1,-1}}};
 
-    if (svc.context.travel)
+    if (vultures_travel_should_stop(&watch, svc.context.travel,
+                                    vultures_stop_travelling, u.ux, u.uy))
     {
-        /* if the positon 2 turns ago is identical to the current position,
-         * the travel algorithm has hung and travel needs to be canceled */
-        if (vultures_stop_travelling ||
-            ((lastpos[1].x != lastpos[0].x || lastpos[1].y != lastpos[0].y) &&
-            lastpos[1].x == u.ux && lastpos[1].y == u.uy))
-        {
-            svc.context.travel = 0;
-            svc.context.mv = 0;
-            u.tx = u.ux;
-            u.ty = u.uy;
-            lastpos[0].x = lastpos[1].x = -1;
-        }
-        else
-        {
-            lastpos[1] = lastpos[0];
-            lastpos[0].x = u.ux;
-            lastpos[0].y = u.uy;
-        }
+        /* nomul() ends the travel and also clears the count of moves
+         * still to make.  With only the travel flags cleared, the core
+         * spent that count on repeating the last command typed. */
+        nomul(0);
+        u.tx = u.ux;
+        u.ty = u.uy;
     }
-    else
-        lastpos[0].x = lastpos[1].x = -1;
 
     vultures_stop_travelling = 0;
 }

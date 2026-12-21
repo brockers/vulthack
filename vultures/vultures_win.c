@@ -1894,49 +1894,9 @@ int vultures_get_menuitem_width(struct window *item, int colwidths[8])
 
 
 
-/* Put the entries of a menu, from first on, into columns that are at most colheight tall, and
- * return how many columns that takes.  used_height is set to the height of the
- * tallest one.  colstep is the distance from one column to the next. */
-static int vultures_flow_menu(struct window *first, int colheight, int colstep,
-                              int left, int top, int *used_height)
-{
-    struct window *winelem, *next;
-    int columns = 1, y = 0, needed;
-
-    *used_height = 0;
-
-    for (winelem = first; winelem; winelem = winelem->sib_next)
-    {
-        if (!winelem->scrollable)
-            continue;
-
-        /* a heading must not be left behind at the bottom of a column */
-        needed = winelem->h + 4;
-        next = winelem->sib_next;
-        if (winelem->v_type == V_WINTYPE_TEXT && next && next->scrollable)
-            needed += next->h + 4;
-
-        if (y > 0 && y + needed > colheight)
-        {
-            columns++;
-            y = 0;
-        }
-
-        winelem->x = left + (columns - 1) * colstep;
-        winelem->y = top + y;
-
-        y += winelem->h + 4;
-        if (y > *used_height)
-            *used_height = y;
-    }
-
-    return columns;
-}
-
-
 void vultures_layout_menu(struct window *win)
 {
-    struct window *winelem, *tmp, *coltxt, *first;
+    struct window *winelem, *tmp, *coltxt;
     char *start, *sep;
     int i;
 
@@ -1946,8 +1906,7 @@ void vultures_layout_menu(struct window *win)
     int saved_scrollpos = 0;
     int pos_x = 0;
 
-    int height = 0, maxheight, colheight;
-    int columns, maxcolumns, colstep;
+    int height = 0, maxheight;
     int width = 0;
     int offset_left = vultures_winelem.border_left->w;
     int offset_top = vultures_winelem.border_top->h;
@@ -2034,57 +1993,49 @@ void vultures_layout_menu(struct window *win)
      * columns side by side; it is only scrolled if those do not fit either */
     if (need_scrollbar && !win->content_is_text)
     {
-        int option_width = colstart[7] + colwidths[7];
-        int intro_width = 0, intro_height = 0;
+        vultures_menu_entry *entries;
+        vultures_menu_columns cols;
+        int count = 0;
 
         for (winelem = win->first_child; winelem; winelem = winelem->sib_next)
-            if (winelem->v_type == V_WINTYPE_OPTION && winelem->w > option_width)
-                option_width = winelem->w;
+            if (winelem->scrollable)
+                count++;
 
-        /* introductory lines that are wider than the choices stay above the
-         * columns, where they can use the whole width */
-        for (first = win->first_child;
-             first && first->v_type == V_WINTYPE_TEXT && first->w > option_width;
-             first = first->sib_next)
+        entries = malloc(count * sizeof(vultures_menu_entry));
+        if (!entries)
+            OOM(1);
+
+        i = 0;
+        for (winelem = win->first_child; winelem; winelem = winelem->sib_next)
+            if (winelem->scrollable)
+            {
+                entries[i].w = winelem->w;
+                entries[i].h = winelem->h;
+                entries[i].is_text = (winelem->v_type != V_WINTYPE_OPTION);
+                i++;
+            }
+
+        if (vultures_menu_layout_columns(entries, count, colstart[7] + colwidths[7],
+                    win->parent->w - 2 * V_MENU_MARGIN - offset_left -
+                        vultures_winelem.border_right->w,
+                    maxheight, V_MENU_COLUMN_GAP, offset_left, offset_top, &cols))
         {
-            intro_width = (intro_width > first->w) ? intro_width : first->w;
-            intro_height += first->h + 4;
-        }
-
-        /* other lines among the choices need to fit in a column, too */
-        for (winelem = first; winelem; winelem = winelem->sib_next)
-            if (winelem->scrollable && winelem->w > option_width)
-                option_width = winelem->w;
-
-        colstep = option_width + 5 + V_MENU_COLUMN_GAP;
-        maxcolumns = (win->parent->w - 2 * V_MENU_MARGIN - offset_left -
-                      vultures_winelem.border_right->w + V_MENU_COLUMN_GAP) / colstep;
-        columns = vultures_flow_menu(first, maxheight - intro_height, colstep,
-                                     offset_left, offset_top + intro_height, &colheight);
-
-        if (columns <= maxcolumns)
-        {
-            /* find the lowest height that needs no more columns than that,
-             * so that they all end up about equally long */
-            for (i = (height - intro_height) / columns; i < maxheight - intro_height; i += 4)
-                if (vultures_flow_menu(first, i, colstep, offset_left,
-                                       offset_top + intro_height, &colheight) <= columns)
-                    break;
-            if (i >= maxheight - intro_height)
-                vultures_flow_menu(first, maxheight - intro_height, colstep, offset_left,
-                                   offset_top + intro_height, &colheight);
-
-            height = intro_height + colheight;
-            elem_maxwidth = option_width + 5;
-            multicol_width = columns * colstep - V_MENU_COLUMN_GAP;
-            if (multicol_width < intro_width + 5)
-                multicol_width = intro_width + 5;
+            height = cols.height;
+            elem_maxwidth = cols.colwidth;
+            multicol_width = cols.width;
             need_scrollbar = 0;
         }
-        else
-            /* back to a single column */
-            vultures_flow_menu(win->first_child, height + 1, colstep, offset_left,
-                               offset_top, &colheight);
+
+        i = 0;
+        for (winelem = win->first_child; winelem; winelem = winelem->sib_next)
+            if (winelem->scrollable)
+            {
+                winelem->x = entries[i].x;
+                winelem->y = entries[i].y;
+                i++;
+            }
+
+        free(entries);
     }
 
     /* no need for spacing after the last button */

@@ -7,7 +7,8 @@
 
 /*
  * Calculations that need neither SDL nor the game: where a map square is
- * on the screen, whether rectangles overlap, which menu letter is free.
+ * on the screen, whether rectangles overlap, which menu letter is free,
+ * whether travelling has to be stopped, how a long menu goes into columns.
  */
 
 #include "vultures_types.h"
@@ -27,5 +28,39 @@ extern int vultures_square_is_central(int map_x, int map_y, int view_x, int view
 extern int vultures_rects_overlap(int ax, int ay, int aw, int ah,
                                   int bx, int by, int bw, int bh);
 extern int vultures_find_menu_accelerator(char *used_accelerators);
+
+/* one line of a menu: a choice, or a line of text such as a heading */
+typedef struct {
+    int w, h;       /* size, set by the caller */
+    int is_text;    /* not a choice */
+    int x, y;       /* position, set by the layout functions */
+} vultures_menu_entry;
+
+/* what vultures_menu_layout_columns worked out */
+typedef struct {
+    int columns;    /* how many columns; 0 if they do not fit */
+    int colwidth;   /* width of one column */
+    int width;      /* width of all of it */
+    int height;     /* height of all of it */
+} vultures_menu_columns;
+
+/* vertical space between two lines of a menu */
+#define V_MENU_ENTRY_SPACING 4
+
+extern int vultures_menu_flow(vultures_menu_entry *entries, int count, int colheight,
+                              int colstep, int left, int top, int *used_height);
+extern int vultures_menu_layout_columns(vultures_menu_entry *entries, int count,
+                                        int min_colwidth, int maxwidth, int maxheight,
+                                        int gap, int left, int top,
+                                        vultures_menu_columns *result);
+
+/* where the hero stood on the last two turns of travelling */
+typedef struct {
+    point last[2];
+} vultures_travel_watch;
+
+extern void vultures_travel_watch_reset(vultures_travel_watch *watch);
+extern int vultures_travel_should_stop(vultures_travel_watch *watch, int travelling,
+                                       int stop_requested, int x, int y);
 
 #endif
