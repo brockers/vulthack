@@ -737,6 +737,10 @@ doextlist(void)
 
 DISABLE_WARNING_FORMAT_NONLITERAL
 
+#ifdef VULTURES_GRAPHICS
+extern char *vultures_extcmd_menu_text(char *, size_t, const char *);
+#endif
+
 /*
  * This is currently used only by the tty interface and is
  * controlled via runtime option 'extmenu'.  (Most other interfaces
@@ -823,6 +827,11 @@ extcmd_via_menu(void)
                         >= min(sizeof prompt, COLNO - 6)))) {
                 if (acount) {
                     /* flush extended cmds for that letter already in buf */
+#ifdef VULTURES_GRAPHICS
+                    if (WINDOWPORT(vultures))
+                        vultures_extcmd_menu_text(buf, sizeof buf, prompt);
+                    else
+#endif
                     Sprintf(buf, fmtstr, prompt);
                     any.a_char = prevaccelerator;
                     add_menu(win, &nul_glyphinfo, &any, any.a_char,
@@ -847,6 +856,13 @@ extcmd_via_menu(void)
         }
         if (acount) {
             /* flush buf */
+#ifdef VULTURES_GRAPHICS
+            /* Vulture shows a command's name, and what it does only while
+               the menu's "?" button is on */
+            if (WINDOWPORT(vultures))
+                vultures_extcmd_menu_text(buf, sizeof buf, prompt);
+            else
+#endif
             Sprintf(buf, fmtstr, prompt);
             any.a_char = prevaccelerator;
             add_menu(win, &nul_glyphinfo, &any, any.a_char, 0,

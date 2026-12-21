@@ -677,6 +677,40 @@ static void test_menu_text_too_long(void)
 }
 
 
+/* the extended command menu: a command's name is the short text, the
+ * game's "name [what it does]" the long one */
+static void test_extcmd_menu_text(void)
+{
+    char buf[128];
+
+    vultures_extcmd_menu_text(buf, sizeof buf, "pray [pray to the gods for help]        ");
+    CHECK_INT(vultures_menu_text_short_len(buf), 4);
+    CHECK(strncmp(buf, "pray", 4) == 0);
+    CHECK_STR(vultures_menu_text_long(buf), "pray [pray to the gods for help]");
+
+    vultures_extcmd_menu_text(buf, sizeof buf, "? [list all extended commands]");
+    CHECK_INT(vultures_menu_text_short_len(buf), 1);
+    CHECK_STR(vultures_menu_text_long(buf), "? [list all extended commands]");
+
+    /* a description with brackets of its own */
+    vultures_extcmd_menu_text(buf, sizeof buf, "wizmap [map the level [wizard]]");
+    CHECK_INT(vultures_menu_text_short_len(buf), 6);
+    CHECK_STR(vultures_menu_text_long(buf), "wizmap [map the level [wizard]]");
+
+    /* several commands under one letter: one text, without the padding */
+    CHECK_STR(vultures_extcmd_menu_text(buf, sizeof buf, "offer or overview         "),
+              "offer or overview");
+    CHECK_STR(vultures_extcmd_menu_text(buf, sizeof buf, "or tip or turn"), "or tip or turn");
+
+    /* not "name [description]" */
+    CHECK_STR(vultures_extcmd_menu_text(buf, sizeof buf, " [odd]"), " [odd]");
+    CHECK_STR(vultures_extcmd_menu_text(buf, sizeof buf, "odd [unfinished"), "odd [unfinished");
+    CHECK_STR(vultures_extcmd_menu_text(buf, sizeof buf, ""), "");
+    CHECK_STR(vultures_extcmd_menu_text(buf, sizeof buf, "    "), "");
+    CHECK_STR(vultures_extcmd_menu_text(buf, sizeof buf, NULL), "");
+}
+
+
 /* every key in keys has a label of one word, and no two share one */
 static void check_labels(const char *(*label_of)(int), const char *keys)
 {
@@ -760,6 +794,7 @@ int main(void)
     RUN(test_menu_text_round_trip);
     RUN(test_menu_text_single);
     RUN(test_menu_text_too_long);
+    RUN(test_extcmd_menu_text);
     RUN(test_name_menu_labels);
     RUN(test_loot_menu_labels);
     return vtest_done();

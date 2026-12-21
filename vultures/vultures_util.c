@@ -356,6 +356,40 @@ const char *vultures_menu_text_long(const char *str)
 }
 
 
+/* The text of an entry of the extended command menu, for add_menu, in buf.
+ * The game writes a single command as "name [what it does]", padded with
+ * spaces: that becomes the name as the short text and "name [what it
+ * does]" as the long one.  Anything else, such as "offer or overview",
+ * stays as it is, without the padding. */
+char *vultures_extcmd_menu_text(char *buf, size_t size, const char *entry)
+{
+    char name[64], whole[256];
+    const char *desc;
+    size_t len;
+
+    if (!entry)
+        entry = "";
+
+    len = strlen(entry);
+    while (len > 0 && entry[len-1] == ' ')
+        len--;
+    if (len >= sizeof whole)
+        len = sizeof whole - 1;
+    memcpy(whole, entry, len);
+    whole[len] = '\0';
+
+    desc = strstr(whole, " [");
+    if (!desc || desc == whole || whole[len-1] != ']' ||
+        (size_t) (desc - whole) >= sizeof name)
+        return vultures_menu_text(buf, size, NULL, whole);
+
+    memcpy(name, whole, desc - whole);
+    name[desc - whole] = '\0';
+
+    return vultures_menu_text(buf, size, name, whole);
+}
+
+
 /* The one-word choices of the "What do you want to name?" menu, by the key
  * the game knows each choice by; NULL for a key that has none.  The game's
  * own descriptions are whole phrases, which is a lot to read every time;

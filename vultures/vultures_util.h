@@ -39,6 +39,7 @@ extern int vultures_find_menu_accelerator(char *used_accelerators);
 extern char *vultures_menu_text(char *buf, size_t size, const char *label, const char *txt);
 extern size_t vultures_menu_text_short_len(const char *str);
 extern const char *vultures_menu_text_long(const char *str);
+extern char *vultures_extcmd_menu_text(char *buf, size_t size, const char *entry);
 
 extern const char *vultures_name_menu_label(int key);
 extern const char *vultures_loot_menu_label(int key);
