@@ -4,8 +4,8 @@
 /* NetHack may be freely redistributed.  See license for details. */
 
 #include "hack.h"
-#ifdef VULTURES_GRAPHICS
-extern int vultures_item_actions; /* win/vultures/vultures_main.c */
+#ifdef VULTHACK_GRAPHICS
+extern int vh_item_actions; /* win/vulthack/vh_main.c */
 #endif
 
 staticfn void inuse_classify(Loot *, struct obj *);
@@ -2986,13 +2986,13 @@ dispinv_with_action(
     }
     iflags.force_invmenu = FALSE;
 
-#ifdef VULTURES_GRAPHICS
+#ifdef VULTHACK_GRAPHICS
     /* a pick from this list is followed by itemactions() */
-    vultures_item_actions = (lets || use_inuse_ordering) ? 1 : 2;
+    vh_item_actions = (lets || use_inuse_ordering) ? 1 : 2;
 #endif
     c = display_inventory(lets, menumode);
-#ifdef VULTURES_GRAPHICS
-    vultures_item_actions = 0;
+#ifdef VULTHACK_GRAPHICS
+    vh_item_actions = 0;
 #endif
 
     if (use_inuse_ordering) {

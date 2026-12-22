@@ -2347,7 +2347,7 @@ extern void check_perm_invent_again(void);
 /* ### pager.c ### */
 
 extern char *self_lookat(char *) NONNULL NONNULLARG1;
-/* lookat() can return Null; the Vulture interface describes what is under
+/* lookat() can return Null; the Vulthack interface describes what is under
    the mouse with it */
 extern struct permonst *lookat(coordxy, coordxy, char *, char *) NONNULLPTRS;
 extern char *monhealthdescr(struct monst *mon, boolean,

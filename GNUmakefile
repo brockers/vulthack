@@ -1,16 +1,16 @@
 # This makefile is for unix and it's clones only.
 # This makefile is meant for developers and people wanting
-# to experiment with vultures only. It is NOT meant for system
+# to experiment with vulthack only. It is NOT meant for system
 # installation, nor is it meant for building the game for
-# final gameplay. If you want to play vultures either check if
+# final gameplay. If you want to play vulthack either check if
 # your distribution of unix has a port for it, or if you are
 # comfortable with system installation yourself then read and
 # follow the instructions of INSTALL_unix in the doc directory
 
-GAME = vultures
-GAMEDEF = VULTURES
+GAME = vulthack
+GAMEDEF = VULTHACK
 NETHACK = eye
-GAMENETHACK = $(GAME)$(NETHACK)
+GAMENETHACK = $(GAME)
 DATE := $(shell date +%Y%m%d%H%M%S)
 GITVERSION := $(shell git-rev-list --all -1)
 VERSION = snapshot-$(GITVERSION)-$(DATE)
@@ -35,16 +35,16 @@ install:
 
 home: nethack-home
 
-# unit tests for the parts of the Vulture's Eye interface that are plain
-# logic; they need a C compiler and nothing else (see vultures/tests)
+# unit tests for the parts of the Vulthack interface that are plain
+# logic; they need a C compiler and nothing else (see vulthack/tests)
 test check:
-	$(MAKE) -C vultures/tests check
+	$(MAKE) -C vulthack/tests check
 
 # play the whole game from scripts under a virtual display, in a copy built
 # with the sanitizers; needs everything a real build needs, and Xvfb and
-# xdotool (see vultures/tests/smoke).  "make smoke SCENARIOS=20-move" runs one.
+# xdotool (see vulthack/tests/smoke).  "make smoke SCENARIOS=20-move" runs one.
 smoke:
-	sh vultures/tests/smoke/smoke.sh $(SCENARIOS)
+	sh vulthack/tests/smoke/smoke.sh $(SCENARIOS)
 
 # build the game and install it into testdir/; this needs everything a
 # real build needs
@@ -66,7 +66,7 @@ $(TESTDIR):
 
 nethack/Makefile:
 	@echo "Setup NetHack build environment ..."
-	@cd nethack/sys/unix && sh setup.sh hints/linux-vultures >/dev/null
+	@cd nethack/sys/unix && sh setup.sh hints/linux-vulthack >/dev/null
 
 nethack/win/$(GAME):
 	@cd nethack/win && ln -s ../../$(GAME)
@@ -168,7 +168,7 @@ $(DISTDIR)/$(FULLNAME): $(DISTDIR)
 	rm -rf $@/.git
 	rm -rf $@/.gitmodules
 	rm -rf $@/nethack/.git
-	echo "#define $(GAMEDEF)_PORT_VERSION \"$(VERSION)\"">$@/$(GAME)/$(GAME)version.h
+	echo "#define VH_PORT_VERSION \"$(VERSION)\"">$@/$(GAME)/vh_version.h
 	ln -s ../../$(GAME) $@/nethack/win/$(GAME)
 
 $(DISTDIR):

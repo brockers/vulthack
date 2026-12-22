@@ -141,9 +141,9 @@
 #endif
 #endif
 
-#ifdef VULTURES_GRAPHICS /* Vulture isometric graphics interface (SDL) */
+#ifdef VULTHACK_GRAPHICS /* Vulthack isometric graphics interface (SDL) */
 #ifndef DEFAULT_WINDOW_SYS
-#define DEFAULT_WINDOW_SYS "vultures"
+#define DEFAULT_WINDOW_SYS "vulthack"
 #endif
 #endif
 

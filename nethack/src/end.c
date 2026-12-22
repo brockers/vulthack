@@ -1390,10 +1390,10 @@ really_done(int how)
         if (!done_stopprint || flags.tombstone)
             endwin = create_nhwindow(NHW_TEXT);
 
-#ifdef VULTURES_GRAPHICS
-        /* Vulture has a picture for every way a game can end, not only
+#ifdef VULTHACK_GRAPHICS
+        /* Vulthack has a picture for every way a game can end, not only
            for the tombstone */
-        if (WINDOWPORT(vultures) && endwin != WIN_ERR)
+        if (WINDOWPORT(vulthack) && endwin != WIN_ERR)
             outrip(endwin, how, endtime);
         else
 #endif

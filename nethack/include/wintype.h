@@ -166,10 +166,10 @@ typedef struct glyphinfo {
 #define MENU_ITEMFLAGS_SELECTED       0x0000001U
 #define MENU_ITEMFLAGS_SKIPINVERT     0x0000002U
 #define MENU_ITEMFLAGS_SKIPMENUCOLORS 0x0000004U
-#ifdef VULTURES_GRAPHICS
-/* Vulture only: an entry that applies to the menu as a whole rather than
+#ifdef VULTHACK_GRAPHICS
+/* Vulthack only: an entry that applies to the menu as a whole rather than
    being one more choice in the list; shown centred below the others */
-#define MENU_ITEMFLAGS_VULTURES_FOOTER 0x0000100U
+#define MENU_ITEMFLAGS_VULTHACK_FOOTER 0x0000100U
 #endif
 
 /* 5.0+ enhanced menu flags that not all window ports are likely to

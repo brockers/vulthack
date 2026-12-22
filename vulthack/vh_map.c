@@ -1,0 +1,2586 @@
+/* NetHack may be freely redistributed.  See license for details. */
+/* Copyright (c) Jaakko Peltonen, 2000 */
+/* Copyright (c) Daniel Thaler, 2005 */
+
+#include "vh_win.h"
+#include "vh_map.h"
+#include "vh_gfl.h"
+#include "vh_tile.h"
+#include "vh_tileconfig.h"
+#include "vh_gra.h"
+#include "vh_sdl.h"
+#include "vh_main.h"
+#include "vh_tile.h"
+#include "vh_txt.h"
+#include "vh_opt.h"
+#include "vh_gen.h"
+#include "vh_mou.h"
+
+
+
+#define CMD_REDRAW (('r') & 0x1f) /* ^R */
+#define META(c) (0x80 | (c))
+#define CTRL(c) (0x1f & (c))
+
+
+/* the only other cmaps beside furniture that have significant height and
+ * therefore need to be drawn as part of the second pass with the furniture. */
+#define V_EXTRA_FURNITURE(typ) ((typ) == DOOR || \
+                                 (typ) == DBWALL || \
+                                 (typ) == IRONBARS || \
+                                 (typ) == TREE)
+
+
+/* minimap tile types */
+enum {
+    V_MMTILE_NONE,
+    V_MMTILE_FLOOR,
+    V_MMTILE_STAIRS,
+    V_MMTILE_DOOR,
+    V_MMTILE_YOU,
+    V_MMTILE_PET,
+    V_MMTILE_MONSTER,
+    V_MMTILE_MAX
+};
+
+
+/*----------------------------
+ * global variables
+ *---------------------------- */
+
+int vh_view_x, vh_view_y;  /* Centre of displayed map area */
+
+/* Map window contents, as Vulthack tile IDs */
+static int ** vh_map_glyph = NULL;                /* real glyph representation of map */
+static int ** vh_map_back = NULL;      /* background (floors, walls, pools, moats, ...) */
+static int ** vh_map_furniture = NULL; /* furniture (stairs, altars, fountains, ...) */
+static int ** vh_map_trap = NULL;      /* traps */
+static int ** vh_map_obj = NULL;       /* topmost object */
+static int ** vh_map_specialeff = NULL;   /* special effects: zap, engulf, explode */
+static int ** vh_map_mon = NULL;       /* monster tile ID */
+static unsigned int ** vh_map_specialattr = NULL; /* special attributes, we use them to highlight the pet */
+static unsigned char ** vh_map_deco = NULL;     /* positions of murals and carpets */
+static int vh_map_swallow = V_TILE_NONE; /* the engulf tile, if any */
+
+static SDL_Surface * vh_map_symbols[V_MAX_MAP_SYMBOLS]; /* Map parchment symbols */
+
+static char ** vh_minimap_syms = NULL;
+
+
+static int * vh_tilemap_engulf;
+
+/* pointer to full height, half height or transparent walltile array */
+struct walls * walltiles = NULL;
+
+/* Map window contents, as Vulthack tiles */
+static struct walls ** vh_maptile_wall = NULL; /* Custom (combination) wall style for each square */
+static struct fedges ** vh_maptile_floor_edge = NULL; /* Custom floor edge style for each square */
+
+static char ** vh_map_tile_is_dark = NULL;
+static char ** vh_room_indices = NULL;           /* packed room numbers and deco ids */
+
+
+static int vh_map_clip_tl_x = 999999;
+static int vh_map_clip_tl_y = 999999;
+static int vh_map_clip_br_x = 0;
+static int vh_map_clip_br_y = 0;
+
+int vh_map_draw_msecs = 0;
+int vh_map_draw_lastmove = 0;
+point vh_map_highlight = {-1, -1};
+
+int vh_map_highlight_objects = 0;
+
+
+/* indexed by dungeon symbol; one more than there are symbols, because
+ * the core answers MAXPCHARS for a glyph that is none of them */
+static const int vh_tilemap_misc[MAXPCHARS + 1] = {
+    [MAXPCHARS] = V_TILE_NONE,
+    [S_stone] = V_MISC_UNMAPPED_AREA,
+    [S_vwall] = V_TILE_WALL_GENERIC,
+    [S_hwall] = V_TILE_WALL_GENERIC,
+    [S_tlcorn] = V_TILE_WALL_GENERIC,
+    [S_trcorn] = V_TILE_WALL_GENERIC,
+    [S_blcorn] = V_TILE_WALL_GENERIC,
+    [S_brcorn] = V_TILE_WALL_GENERIC,
+    [S_crwall] = V_TILE_WALL_GENERIC,
+    [S_tuwall] = V_TILE_WALL_GENERIC,
+    [S_tdwall] = V_TILE_WALL_GENERIC,
+    [S_tlwall] = V_TILE_WALL_GENERIC,
+    [S_trwall] = V_TILE_WALL_GENERIC,
+    [S_ndoor] = V_MISC_DOOR_WOOD_BROKEN,
+    [S_vodoor] = V_MISC_VDOOR_WOOD_OPEN,
+    [S_hodoor] = V_MISC_HDOOR_WOOD_OPEN,
+    [S_vcdoor] = V_MISC_VDOOR_WOOD_CLOSED,
+    [S_hcdoor] = V_MISC_HDOOR_WOOD_CLOSED,
+    [S_room] = V_TILE_FLOOR_COBBLESTONE,
+    [S_darkroom] = V_TILE_FLOOR_COBBLESTONE,
+    [S_engroom] = V_TILE_FLOOR_COBBLESTONE,
+    [S_engrcorr] = V_TILE_FLOOR_ROUGH,
+    [S_brupstair] = V_MISC_STAIRS_UP,
+    [S_brdnstair] = V_MISC_STAIRS_DOWN,
+    [S_brupladder] = V_MISC_LADDER_UP,
+    [S_brdnladder] = V_MISC_LADDER_DOWN,
+    [S_lavawall] = V_TILE_FLOOR_LAVA,
+    [S_vibrating_square] = V_MISC_MAGIC_TRAP,
+    [S_trapped_door] = V_MISC_MAGIC_TRAP,
+    [S_trapped_chest] = V_MISC_MAGIC_TRAP,
+    [S_poisoncloud] = V_MISC_STINKING_CLOUD,
+    [S_corr] = V_TILE_FLOOR_ROUGH,
+    [S_upstair] = V_MISC_STAIRS_UP,
+    [S_dnstair] = V_MISC_STAIRS_DOWN,
+    [S_fountain] = V_MISC_FOUNTAIN,
+    [S_altar] = V_MISC_ALTAR,
+    [S_teleportation_trap] = V_MISC_TRAP_TELEPORTER,
+    [S_tree] = V_MISC_TREE,
+    [S_cloud] = V_MISC_CLOUD,
+    [S_air] = V_TILE_FLOOR_AIR,
+    [S_grave] = V_MISC_GRAVE,
+    [S_sink] = V_MISC_SINK,
+    [S_bear_trap] = V_MISC_TRAP_BEAR,
+    [S_rust_trap] = V_MISC_TRAP_WATER,
+    [S_pit] = V_MISC_TRAP_PIT,
+    [S_hole] = V_MISC_TRAP_PIT,
+    [S_trap_door] = V_MISC_TRAP_DOOR,
+    [S_water] = V_TILE_FLOOR_WATER,
+    [S_pool] = V_TILE_FLOOR_WATER,
+    [S_ice] = V_TILE_FLOOR_ICE,
+    [S_lava] = V_TILE_FLOOR_LAVA,
+    [S_throne] = V_MISC_THRONE,
+    [S_bars] = V_MISC_BARS,
+    [S_upladder] = V_MISC_LADDER_UP,
+    [S_dnladder] = V_MISC_LADDER_DOWN,
+    [S_arrow_trap] = V_MISC_TRAP_ARROW,
+    [S_rolling_boulder_trap] = V_MISC_ROLLING_BOULDER_TRAP,
+    [S_sleeping_gas_trap] = V_MISC_GAS_TRAP,
+    [S_fire_trap] = V_MISC_TRAP_FIRE,
+    [S_web] = V_MISC_WEB_TRAP,
+    [S_statue_trap] = OBJECT_TO_VTILE(STATUE),
+    [S_anti_magic_trap] = V_MISC_TRAP_ANTI_MAGIC,
+    [S_polymorph_trap] = V_MISC_TRAP_POLYMORPH,
+    [S_vbeam] = V_MISC_ZAP_VERTICAL,
+    [S_hbeam] = V_MISC_ZAP_HORIZONTAL,
+    [S_lslant] = V_MISC_ZAP_SLANT_LEFT,
+    [S_rslant] = V_MISC_ZAP_SLANT_RIGHT,
+    [S_litcorr] = V_TILE_FLOOR_ROUGH_LIT,
+    [S_ss1] = V_MISC_RESIST_SPELL_1,
+    [S_ss2] = V_MISC_RESIST_SPELL_2,
+    [S_ss3] = V_MISC_RESIST_SPELL_3,
+    [S_ss4] = V_MISC_RESIST_SPELL_4,
+    [S_dart_trap] = V_MISC_DART_TRAP,
+    [S_falling_rock_trap] = V_MISC_FALLING_ROCK_TRAP,
+    [S_squeaky_board] = V_MISC_SQUEAKY_BOARD,
+    [S_land_mine] = V_MISC_LAND_MINE,
+    [S_magic_portal] = V_MISC_MAGIC_PORTAL,
+    [S_spiked_pit] = V_MISC_SPIKED_PIT,
+    [S_hole] = V_MISC_HOLE,
+    [S_level_teleporter] = V_MISC_LEVEL_TELEPORTER,
+    [S_magic_trap] = V_MISC_MAGIC_TRAP,
+    [S_digbeam] = V_MISC_DIGBEAM,
+    [S_flashbeam] = V_MISC_FLASHBEAM,
+    [S_boomleft] = V_MISC_BOOMLEFT,
+    [S_boomright] = V_MISC_BOOMRIGHT,
+    [S_hcdbridge] = V_MISC_HCDBRIDGE,
+    [S_vcdbridge] = V_MISC_VCDBRIDGE,
+    [S_hodbridge] = V_MISC_HODBRIDGE,
+    [S_vodbridge] = V_MISC_VODBRIDGE
+};
+
+
+/*----------------------------
+ * pre-declared functions
+ *---------------------------- */
+static void vh_init_floor_decors(int num_decors);
+static int vh_get_floor_tile(int tile, int y, int x);
+static void vh_get_floor_edges(int y, int x);
+static int vh_get_room_index(int x, int y);
+static int vh_get_wall_decor(int floortype, int wally, int wallx, int floory, int floorx);
+static int vh_get_floor_decor(int floorstyle, int floory, int floorx);
+static void vh_clear_floor_edges(int y, int x);
+static void vh_get_wall_tiles(int y, int x);
+static int vh_monster_to_tile(int mon_id, int female, coordxy x, coordxy y);
+static char vh_mappos_to_dirkey(point mappos);
+static void vh_clear_walls(int y, int x);
+static void vh_build_tilemap(void);
+static void vh_print_glyph_internal(winid window, coordxy x, coordxy y, int glyph);
+
+
+
+/*----------------------------
+ * function implementations
+ *---------------------------- */
+
+/* Ordering of functions:
+ * 1) initializer and destructor
+ *    - vh_init_map
+ *    - vh_destroy_map
+ *
+ * 2) drawing
+ *    - vh_draw_level
+ *    - vh_draw_map
+ *    - vh_draw_minimap
+ *    - vh_map_force_redraw
+ *
+ * 3) setting map data
+ *    - vh_clear_map
+ *    - vh_print_glyph
+ *    - vh_clear_walls
+ *    - vh_clear_floor_edges
+ *
+ * 4) Computing map data
+ *    - vh_init_floor_decors
+ *    - vh_get_wall_tiles
+ *    - vh_get_floor_tile
+ *    - vh_get_floor_edges
+ *    - vh_get_room_index
+ *    - vh_get_wall_decor
+ *    - vh_get_floor_decor
+ *
+ * 5) Interface functions for windowing
+ *    - vh_map_square_description
+ *    - vh_mouse_to_map
+ *    - vh_map_to_mouse
+ *    - vh_get_map_action
+ *    - vh_get_map_contextmenu
+ *    - vh_perform_map_action
+ *    - vh_get_map_cursor
+ *
+ * 6) misc utility functions
+ *    - vh_object_to_tile
+ *    - vh_monster_to_tile
+ *    - vh_mappos_to_dirkey
+ *    - vh_build_tilemap
+ *    - vh_remap_tile_id
+ */
+
+
+
+/*****************************************************************************
+ * 1) Initializer and destructor
+ *****************************************************************************/
+
+int vh_init_map(void)
+{
+    int i, j;
+    SDL_Surface * image;
+
+    /* select wall style */
+    switch (vh_opts.wall_style)
+    {
+        case V_WALL_DISPLAY_STYLE_FULL:
+            walltiles = (struct walls*)walls_full; break;
+
+        case V_WALL_DISPLAY_STYLE_HALF_HEIGHT:
+            walltiles = (struct walls*)walls_half; break;
+
+        default:
+            walltiles = (struct walls*)walls_half; break;
+    }
+
+    /* Initialize map */
+    vh_map_glyph       = malloc(V_MAP_HEIGHT * sizeof(int *));
+    vh_map_back        = malloc(V_MAP_HEIGHT * sizeof(int *));
+    vh_map_obj         = malloc(V_MAP_HEIGHT * sizeof(int *));
+    vh_map_trap        = malloc(V_MAP_HEIGHT * sizeof(int *));
+    vh_map_furniture   = malloc(V_MAP_HEIGHT * sizeof(int *));
+    vh_map_specialeff  = malloc(V_MAP_HEIGHT * sizeof(int *));
+    vh_map_mon         = malloc(V_MAP_HEIGHT * sizeof(int *));
+    vh_map_specialattr = malloc(V_MAP_HEIGHT * sizeof(unsigned int**));
+    vh_map_deco        = malloc(V_MAP_HEIGHT * sizeof(unsigned char *));
+
+    vh_maptile_wall       = malloc(V_MAP_HEIGHT*sizeof(struct walls *));
+    vh_maptile_floor_edge = malloc(V_MAP_HEIGHT*sizeof(struct fedges *));
+
+    vh_map_tile_is_dark = malloc(V_MAP_HEIGHT*sizeof(char *));
+    vh_room_indices     = malloc(V_MAP_HEIGHT*sizeof(char *));
+
+    vh_minimap_syms     = malloc(V_MAP_HEIGHT*sizeof(char *));
+
+    if ((!vh_map_back) || (!vh_map_obj) || (!vh_map_trap) || (!vh_map_glyph) ||
+        (!vh_map_furniture) || (!vh_map_mon) || (!vh_map_specialeff) ||
+        (!vh_maptile_wall) || (!vh_maptile_floor_edge) || (!vh_map_deco) ||
+        (!vh_map_specialattr) || (!vh_room_indices))
+        vh_bail("Out of memory");
+
+    for (i = 0; i < V_MAP_HEIGHT; i++)
+    {
+        vh_map_glyph[i]       = malloc(V_MAP_WIDTH * sizeof(int));
+        vh_map_back[i]        = malloc(V_MAP_WIDTH * sizeof(int));
+        vh_map_obj[i]         = malloc(V_MAP_WIDTH * sizeof(int));
+        vh_map_trap[i]        = malloc(V_MAP_WIDTH * sizeof(int));
+        vh_map_furniture[i]   = malloc(V_MAP_WIDTH * sizeof(int));
+        vh_map_specialeff[i]  = malloc(V_MAP_WIDTH * sizeof(int));
+        vh_map_mon[i]         = malloc(V_MAP_WIDTH * sizeof(int));
+        vh_map_specialattr[i] = malloc(V_MAP_WIDTH * sizeof(unsigned int));
+        vh_map_deco[i]        = malloc(V_MAP_WIDTH * sizeof(unsigned char));
+
+        vh_maptile_wall[i]       = malloc(V_MAP_WIDTH*sizeof(struct walls));
+        vh_maptile_floor_edge[i] = malloc(V_MAP_WIDTH*sizeof(struct fedges));
+
+        vh_map_tile_is_dark[i] = malloc(V_MAP_WIDTH*sizeof(char));
+        vh_room_indices[i] = malloc(V_MAP_WIDTH*sizeof(char));
+
+        vh_minimap_syms[i] = malloc(V_MAP_WIDTH*sizeof(char));
+
+        if ((!vh_map_back[i]) || (!vh_map_obj[i]) || (!vh_map_trap[i]) ||
+            (!vh_map_furniture[i]) || (!vh_map_mon[i]) || (!vh_map_specialeff[i]) ||
+            (!vh_maptile_wall[i]) || (!vh_maptile_floor_edge[i]) || (!vh_map_deco[i]) ||
+            (!vh_map_specialattr[i]) || (!vh_room_indices[i]))
+            vh_bail("Out of memory");
+
+        for (j = 0; j < V_MAP_WIDTH; j++)
+        {
+            vh_map_glyph[i][j] = NO_GLYPH;  
+            vh_map_back[i][j] = V_MISC_UNMAPPED_AREA;
+            vh_map_obj[i][j] = V_TILE_NONE;
+            vh_map_trap[i][j] = V_TILE_NONE;
+            vh_map_furniture[i][j] = V_TILE_NONE;
+            vh_map_specialeff[i][j] = V_TILE_NONE;
+            vh_map_mon[i][j] = V_TILE_NONE;
+            vh_map_specialattr[i][j] = 0;
+            vh_map_deco[i][j] = 0;
+            vh_room_indices[i][j] = 0;
+            vh_map_tile_is_dark[i][j] = 2;
+            vh_clear_walls(i,j);
+
+            vh_minimap_syms[i][j] = 0;
+        }
+    }
+
+    vh_view_x = V_MAP_WIDTH/2;
+    vh_view_y = V_MAP_HEIGHT/2;
+
+
+    /* Load map symbols */
+    image = vh_load_graphic(NULL, V_FILENAME_MAP_SYMBOLS);
+    if (image == NULL)
+        return 0;
+    else
+    {
+        for (i = 0; i < V_MAX_MAP_SYMBOLS; i++)
+            vh_map_symbols[i] = vh_get_img_src(
+                (i%40)*VH_MAP_SYMBOL_WIDTH,
+                (i/40)*VH_MAP_SYMBOL_HEIGHT,
+                (i%40)*VH_MAP_SYMBOL_WIDTH + (VH_MAP_SYMBOL_WIDTH - 1),
+                (i/40)*VH_MAP_SYMBOL_HEIGHT+ (VH_MAP_SYMBOL_HEIGHT - 1),
+                image);
+        SDL_DestroySurface(image);
+    }
+
+    /* build vh_tilemap_misc and vh_tilemap_engulf */
+    vh_build_tilemap();
+
+    return 1;
+}
+
+
+
+void vh_destroy_map(void)
+{
+    int i;
+
+    /* free the row arrays */
+    for (i = 0; i < V_MAP_HEIGHT; i++)
+    {
+        free (vh_map_glyph[i]);
+        free (vh_map_back[i]);
+        free (vh_map_obj[i]);
+        free (vh_map_trap[i]);
+        free (vh_map_furniture[i]);
+        free (vh_map_specialeff[i]);
+        free (vh_map_mon[i]);
+        free (vh_map_specialattr[i]);
+        free (vh_map_deco[i]);
+        free (vh_maptile_wall[i]);
+        free (vh_maptile_floor_edge[i]);
+        free (vh_map_tile_is_dark[i]);
+        free (vh_room_indices[i]);
+
+        free(vh_minimap_syms[i]);
+    }
+
+    free (vh_map_glyph);
+    free (vh_map_back);
+    free (vh_map_obj);
+    free (vh_map_trap);
+    free (vh_map_furniture);
+    free (vh_map_specialeff);
+    free (vh_map_mon);
+    free (vh_map_specialattr);
+    free (vh_map_deco);
+    free (vh_maptile_wall);
+    free (vh_maptile_floor_edge);
+    free (vh_map_tile_is_dark);
+    free (vh_room_indices);
+    free (vh_minimap_syms);
+
+    /* free the map symbols */
+    for (i = 0; i < V_MAX_MAP_SYMBOLS; i++)
+        SDL_DestroySurface(vh_map_symbols[i]);
+
+    /* free nethack to vulthack translation tables */
+    free (vh_tilemap_engulf);
+
+}
+
+
+/*****************************************************************************
+ * 2) Drawing
+ *****************************************************************************/
+
+int vh_draw_level(struct window * win)
+{
+    int i, j, dir_idx;
+    vh_tile * cur_tile;
+    int x, y;
+    int tile_id, shadelevel;
+    int map_tr_x, map_tr_y, __i, __j, diff, sum;
+    int map_centre_x = win->w / 2;
+    int map_centre_y = win->h / 2;
+    
+    unsigned long startticks = SDL_GetTicks();
+
+    static int cur_dlevel = -1;
+    static int prev_cx = -1;
+    static int prev_cy = -1;
+
+    if (cur_dlevel != u.uz.dlevel)
+    {
+        vh_init_floor_decors(10);
+        cur_dlevel = u.uz.dlevel;
+    }
+
+
+    if (prev_cx != vh_view_x ||
+        prev_cy != vh_view_y ||
+        vh_map_swallow != V_TILE_NONE)
+    {
+        vh_map_clip_tl_x = win->abs_x;
+        vh_map_clip_tl_y = win->abs_y;
+        vh_map_clip_br_x = win->abs_x + win->w;
+        vh_map_clip_br_y = win->abs_y + win->h;
+    }
+    else
+    {
+        vh_map_clip_tl_x = min(vh_map_clip_tl_x, 0);
+        vh_map_clip_tl_y = min(vh_map_clip_tl_y, 0);
+        vh_map_clip_br_x = max(vh_map_clip_br_x, win->abs_x + win->w - 1);
+        vh_map_clip_br_y = max(vh_map_clip_br_y, win->abs_y + win->h - 1);
+    }
+
+    if (vh_map_clip_tl_x >= win->w + win->abs_x || vh_map_clip_tl_y >= win->h + win->abs_y)
+        /* nothing changed onscreen */
+        return 1;
+
+    prev_cx = vh_view_x;
+    prev_cy = vh_view_y;
+
+    /* Only draw on map area */
+    vh_set_draw_region(vh_map_clip_tl_x, vh_map_clip_tl_y,
+                             vh_map_clip_br_x, vh_map_clip_br_y);
+
+    /* If swallowed draw ONLY the engulf tile and the player! */
+    if (u.uswallow && vh_map_swallow != V_TILE_NONE)
+    {
+        /* Clear map area */
+        SDL_FillSurfaceRect(vh_screen, NULL, CLR32_BLACK);
+
+        x = map_centre_x + V_MAP_XMOD*(u.ux - u.uy + vh_view_y - vh_view_x);
+        y = map_centre_y + V_MAP_YMOD*(u.ux + u.uy - vh_view_y - vh_view_x);
+
+        /* engulf tile */
+        vh_put_tile(x, y, vh_map_swallow);
+
+        /* player */
+        vh_put_tile(x, y, vh_map_mon[u.uy][u.ux]);
+
+        vh_invalidate_region(vh_map_clip_tl_x, vh_map_clip_tl_y,
+                                   vh_map_clip_br_x - vh_map_clip_tl_x,
+                                   vh_map_clip_br_y - vh_map_clip_tl_y);
+        return 1;
+    }
+    else
+        vh_map_swallow = V_TILE_NONE;
+
+
+    /* prevent double redraws if the map view just moved under the mouse cursor */
+    vh_map_highlight = vh_mouse_to_map(vh_get_mouse_pos());
+
+    /* coords of the top right corner */
+    map_tr_x = (-V_MAP_YMOD * (map_centre_x + 50) + V_MAP_XMOD * (map_centre_y + 50) +
+                    V_MAP_XMOD * V_MAP_YMOD) / (2 * V_MAP_XMOD * V_MAP_YMOD);
+    map_tr_y =  (V_MAP_YMOD * (map_centre_x + 50) + V_MAP_XMOD * (map_centre_y + 50) +
+                    V_MAP_XMOD * V_MAP_YMOD) / (2 * V_MAP_XMOD * V_MAP_YMOD);
+
+    /* without the +-1 small corners within the viewport are not drawn */
+    diff = map_tr_x - map_tr_y - 1;
+    sum  = map_tr_x + map_tr_y + 1;
+
+    for (__i = - map_tr_y; __i <= map_tr_y; __i++)
+    {
+        i = vh_view_y + __i;
+
+        for (__j = diff + __i; __j + __i <= sum; __j++)
+        {
+            j = vh_view_x + __j;
+
+            x = map_centre_x + V_MAP_XMOD*(__j - __i);
+            y = map_centre_y + V_MAP_YMOD*(__j + __i);
+
+            if (j < 1 || j >= V_MAP_WIDTH || i < 0 || i >= V_MAP_HEIGHT)
+            {
+                vh_put_tile(x, y, V_MISC_OFF_MAP);
+                continue;
+            }
+
+            /* 
+               Draw Vulthack tiles, in order:
+               pass 1
+                 1. Floor
+                 2. Floor edges
+
+               pass 2
+                 1. North & west walls
+                 2. Furniture
+                 3. Traps
+                 4. Objects
+                 5. Monsters
+                 6. Effects
+                 7. South & east walls
+             */
+
+            /* 0. init walls and floor edges for this tile*/
+            if (vh_map_back[i][j] == V_TILE_WALL_GENERIC ||
+                vh_map_back[i][j] == V_MISC_UNMAPPED_AREA)
+                vh_get_wall_tiles(i, j);
+            else
+                /* certain events (amnesia or a secret door being discovered) 
+                 * require us to clear walls again. since we cannot check for those cases
+                 * we simply clear walls whenever we don't set any... */
+                vh_clear_walls(i, j);
+
+            if (vh_map_back[i][j] == V_TILE_FLOOR_WATER ||
+                vh_map_back[i][j] == V_TILE_FLOOR_ICE ||
+                vh_map_back[i][j] == V_TILE_FLOOR_LAVA ||
+                vh_map_back[i][j] == V_TILE_FLOOR_AIR)
+                /* these tiles get edges */
+                vh_get_floor_edges(i, j);
+            else
+                /* everything else doesn't. However we can't just assume a tile that doesn't need egdes doesn't have any:
+                 * pools may be dried out by fireballs, and suddenly we have a pit with edges :(
+                 * Therefore we always clear them explicitly */
+                vh_clear_floor_edges(i ,j);
+
+
+            /* 2. Floor */
+            tile_id = vh_map_back[i][j];
+            shadelevel = 0;
+
+            if ((tile_id >= V_TILE_FLOOR_COBBLESTONE) &&
+                (tile_id <= V_TILE_FLOOR_DARK))
+            {
+                tile_id = vh_get_floor_tile(tile_id, i, j);
+                shadelevel = vh_map_tile_is_dark[i][j];
+            }
+            else if(tile_id == V_TILE_NONE || tile_id == V_TILE_WALL_GENERIC)
+                tile_id = V_MISC_UNMAPPED_AREA;
+
+            vh_put_tile_shaded(x, y, tile_id, shadelevel);
+
+            /* shortcut for unmapped case */
+            if (tile_id == V_MISC_UNMAPPED_AREA)
+                continue;
+
+            if (vh_opts.highlight_cursor_square && 
+                (j == vh_map_highlight.x && i == vh_map_highlight.y))
+                vh_put_tile(x, y, V_MISC_FLOOR_HIGHLIGHT);
+
+            /* 3. Floor edges */
+            for (dir_idx = 0; dir_idx < 12; dir_idx++)
+                vh_put_tile(x, y, vh_maptile_floor_edge[i][j].dir[dir_idx]);
+        }
+    }
+
+    for (__i = - map_tr_y; __i <= map_tr_y; __i++)
+    {
+        i = vh_view_y + __i;
+        if (i < 0 || i >= V_MAP_HEIGHT)
+            continue;
+
+        for (__j = diff + __i; __j + __i <= sum; __j++)
+        {
+            j = vh_view_x + __j;
+            if (j < 1 || j >= V_MAP_WIDTH)
+                continue;
+            /* Find position of tile centre */
+            x = map_centre_x + V_MAP_XMOD*(__j - __i);
+            y = map_centre_y + V_MAP_YMOD*(__j + __i);
+
+
+            /* 1. West and north walls */
+            if (j > 1)
+                vh_put_tile_shaded(x, y, vh_maptile_wall[i][j].west,
+                                         vh_map_tile_is_dark[i][j-1]);
+            if (i > 1)
+                vh_put_tile_shaded(x, y, vh_maptile_wall[i][j].north,
+                                         vh_map_tile_is_dark[i-1][j]);
+
+            /* shortcut for unmapped case */
+            if (vh_map_back[i][j] != V_MISC_UNMAPPED_AREA ||
+                vh_map_obj[i][j] != V_TILE_NONE)
+            {
+                /* 2. Furniture*/
+                vh_put_tile(x, y, vh_map_furniture[i][j]);
+
+
+                /* 3. Traps */
+                vh_put_tile(x, y, vh_map_trap[i][j]);
+
+
+                /* 4. Objects */
+                vh_put_tile(x, y, vh_map_obj[i][j]);
+
+
+                /* 5. Monsters */
+                if ((cur_tile = vh_get_tile(vh_map_mon[i][j])) != NULL)
+                {
+                    vh_put_tile(x, y, vh_map_mon[i][j]);
+                    if (iflags.hilite_pet && (vh_map_specialattr[i][j] & MG_PET))
+                        vh_put_img(x + cur_tile->xmod, y + cur_tile->ymod - 10,
+                                    vh_get_tile(V_MISC_HILITE_PET)->graphic);
+                }
+
+                /* 6. Effects */
+                vh_put_tile(x, y, vh_map_specialeff[i][j]);
+            }
+
+            /* 7. South & East walls */
+            if (i < V_MAP_HEIGHT - 1)
+                vh_put_tile_shaded(x, y, vh_maptile_wall[i][j].south,
+                                         vh_map_tile_is_dark[i+1][j]);
+            if (j < V_MAP_WIDTH - 1)
+                vh_put_tile_shaded(x, y, vh_maptile_wall[i][j].east,
+                                         vh_map_tile_is_dark[i][j+1]);
+        }
+    }
+
+    /* draw object highlights if requested */
+    if (vh_map_highlight_objects)
+    {
+        for (__i = - map_tr_y; __i <= map_tr_y; __i++)
+        {
+            i = vh_view_y + __i;
+            if (i < 0 || i >= V_MAP_HEIGHT)
+                continue;
+
+            for (__j = diff + __i; __j + __i <= sum; __j++)
+            {
+                j = vh_view_x + __j;
+                if (j < 1 || j >= V_MAP_WIDTH)
+                    continue;
+
+                x = map_centre_x + V_MAP_XMOD*(__j - __i);
+                y = map_centre_y + V_MAP_YMOD*(__j + __i);
+
+                vh_put_tilehighlight(x, y, vh_map_obj[i][j]);
+            }
+        }
+    }
+    /* Restore drawing region */
+    vh_set_draw_region(0, 0, vh_screen->w-1, vh_screen->h-1);
+
+    vh_invalidate_region(vh_map_clip_tl_x, vh_map_clip_tl_y,
+                               vh_map_clip_br_x - vh_map_clip_tl_x,
+                               vh_map_clip_br_y - vh_map_clip_tl_y);
+
+    vh_map_clip_tl_x = 999999;
+    vh_map_clip_tl_y = 999999;
+    vh_map_clip_br_x = 0;
+    vh_map_clip_br_y = 0;
+
+    vh_tilecache_age();
+
+    vh_map_draw_msecs = SDL_GetTicks() - startticks;
+    vh_map_draw_lastmove = svm.moves;
+
+    return 1;
+}
+
+
+
+int vh_draw_map(struct window * win)
+{
+    int map_x, map_y;
+    int i, j;
+    struct window * txt = win->first_child;
+
+    /* Draw parchment */
+    vh_put_img(win->abs_x, win->abs_y, win->image);
+
+    /* Draw the level name */
+    if (!describe_level(txt->caption, 0))
+        sprintf(txt->caption, "%s, level %d ", svd.dungeons[u.uz.dnum].dname, depth(&u.uz));
+    txt->x = (win->w - vh_text_length(V_FONT_HEADLINE, txt->caption)) / 2;
+    txt->abs_x = win->abs_x + txt->x;
+    txt->abs_y = win->abs_y + txt->y;
+    vh_put_text_shadow(V_FONT_HEADLINE, txt->caption, vh_screen, txt->abs_x, txt->abs_y, CLR32_BROWN, CLR32_BLACK_A50);
+
+    /* Find upper left corner of map on parchment */
+    map_x = win->abs_x + 39;
+    map_y = win->abs_y + 91;
+
+    /* Draw map on parchment, and create hotspots */
+    for (i = 0; i < V_MAP_HEIGHT; i++)
+        for (j = 1; j < V_MAP_WIDTH; j++)
+        {
+            if (vh_map_glyph[i][j] != NO_GLYPH &&
+                (vh_map_glyph[i][j] != GLYPH_UNEXPLORED ||
+                (levl[j][i].seenv && vh_map_tile_is_dark[i][j] == 2))) {
+                /* the core knows which tile of its tile set shows a glyph;
+                 * the parchment symbols are a small copy of that set */
+                glyph_info glyphinfo;
+                int tileidx;
+
+                map_glyphinfo(j, i, vh_map_glyph[i][j], 0, &glyphinfo);
+                tileidx = glyphinfo.gm.tileidx;
+                if (tileidx >= 0 && tileidx < V_MAX_MAP_SYMBOLS && vh_map_symbols[tileidx])
+                    vh_put_img(
+                            map_x+VH_MAP_SYMBOL_WIDTH*j,
+                            map_y+VH_MAP_SYMBOL_HEIGHT*i,
+                            vh_map_symbols[tileidx]);
+            }
+        }
+
+    vh_invalidate_region(win->abs_x, win->abs_y, win->w, win->h);
+
+    return 0;
+}
+
+
+
+int vh_draw_minimap(struct window * win)
+{
+    int map_x, map_y, sym;
+    Uint32 * pixels;
+    SDL_Rect destrect = {0, 0, 3, 2};
+
+    Uint32 minimap_colors[V_MMTILE_MAX] = {CLR32_BLACK, V_COLOR_MINI_FLOOR, V_COLOR_MINI_STAIRS,
+                                           V_COLOR_MINI_DOOR, V_COLOR_MINI_YOU, CLR32_GREEN, CLR32_RED};
+    
+    if (!win->image)
+        return 0;
+        
+    if (win->background)
+        vh_put_img(win->abs_x, win->abs_y, win->background);
+
+
+    for (map_y = 0; map_y < V_MAP_HEIGHT; map_y++)
+    {
+        for (map_x = 1; map_x < V_MAP_WIDTH; map_x++)
+        {
+            /* translate the contents of the map into a minimap symbol color */
+            switch(vh_map_back[map_y][map_x])
+            {
+                case V_TILE_WALL_GENERIC:
+                case V_MISC_UNMAPPED_AREA:
+                    sym = V_MMTILE_NONE; break;
+
+                default:
+                    sym = V_MMTILE_FLOOR; break;
+            }
+
+            switch(vh_map_furniture[map_y][map_x])
+            {
+                case V_MISC_STAIRS_UP:
+                case V_MISC_STAIRS_DOWN:
+                    sym = V_MMTILE_STAIRS; break;
+
+                case V_MISC_VDOOR_WOOD_OPEN:
+                case V_MISC_VDOOR_WOOD_CLOSED:
+                case V_MISC_HDOOR_WOOD_OPEN:
+                case V_MISC_HDOOR_WOOD_CLOSED:
+                case V_MISC_VODBRIDGE:
+                case V_MISC_HODBRIDGE:
+                case V_MISC_VCDBRIDGE:
+                case V_MISC_HCDBRIDGE:
+                    sym = V_MMTILE_DOOR; break;
+            }
+
+            if (vh_map_trap[map_y][map_x] == V_MISC_MAGIC_PORTAL)
+                sym = V_MMTILE_STAIRS;
+
+            if (vh_map_mon[map_y][map_x] != V_TILE_NONE)
+            {
+                if (vh_map_specialattr[map_y][map_x] & MG_PET)
+                    sym = V_MMTILE_PET;
+                else
+                    sym = V_MMTILE_MONSTER;
+            }
+
+            if ((map_y == u.uy) && (map_x == u.ux))
+                sym = V_MMTILE_YOU;
+
+            /* draw symbols that changed onto the "minimap surface" */
+            if (sym != vh_minimap_syms[map_y][map_x])
+            {
+                vh_minimap_syms[map_y][map_x] = sym;
+
+                destrect.x = 40 + 2*map_x - 2*map_y;
+                destrect.y = map_x + map_y;
+
+                pixels = win->image->pixels + 
+                         win->image->pitch * (destrect.y+6) + (destrect.x+6) * 4;
+
+                /* A minimap symbol has this shape: _ C _
+                 *                                  C C C
+                 * where "_" is transparent and "C" is a colored pixel */
+
+                /* row 1: */
+                /* pixels[0] = transparent -> dont write */
+                pixels[1] = minimap_colors[sym];
+                 /* pixels[2] = transparent -> dont write */
+
+                /* row 2 */
+                pixels = win->image->pixels + 
+                         win->image->pitch * (destrect.y+7) + (destrect.x+6) * 4;
+                pixels[0] = minimap_colors[sym];
+                pixels[1] = minimap_colors[sym];
+                pixels[2] = minimap_colors[sym];
+            }
+
+        }
+    }
+
+    vh_put_img(win->abs_x, win->abs_y, win->image);
+
+    vh_invalidate_region(win->abs_x, win->abs_y, win->w, win->h);
+
+    return 0;
+}
+
+
+
+void vh_map_force_redraw(void)
+{
+    struct window * win = vh_get_window(0);
+    win->need_redraw = 1;
+
+    vh_map_clip_tl_x = 0;
+    vh_map_clip_tl_y = 0;
+    vh_map_clip_br_x = win->w;
+    vh_map_clip_br_y = win->h;
+}
+
+
+/*****************************************************************************
+ * 3) Setting map data
+ *****************************************************************************/
+
+void vh_clear_map()
+{
+    int i, j;
+
+    for (i = 0; i < V_MAP_HEIGHT; i++)
+        for (j = 0; j < V_MAP_WIDTH; j++)
+        {
+            vh_map_tile_is_dark[i][j] = 2;
+            /* ideally this is what we'd do to clear background:
+            * vh_map_back[i][j] = V_MISC_UNMAPPED_AREA;
+            * unfortunately doing so breaks dark tiles in rooms... */
+            vh_print_glyph_internal(0, j, i, GLYPH_UNEXPLORED);
+            vh_map_trap[i][j] = V_TILE_NONE;
+            vh_map_furniture[i][j] = V_TILE_NONE;
+            vh_map_obj[i][j] = V_TILE_NONE;
+            vh_map_mon[i][j] = V_TILE_NONE;
+            vh_map_specialeff[i][j] = V_TILE_NONE;
+            vh_map_specialattr[i][j] = 0;
+            vh_map_glyph[i][j] = GLYPH_UNEXPLORED;
+
+            vh_clear_floor_edges(i, j);
+            vh_clear_walls(i, j);
+        }
+}
+
+
+void vh_add_to_clipregion(int tl_x, int tl_y, int br_x, int br_y)
+{
+    vh_map_clip_tl_x = min(vh_map_clip_tl_x, tl_x);
+    vh_map_clip_tl_y = min(vh_map_clip_tl_y, tl_y);
+    vh_map_clip_br_x = max(vh_map_clip_br_x, br_x);
+    vh_map_clip_br_y = max(vh_map_clip_br_y, br_y);
+}
+
+
+static void vh_set_map_data(int ** data_array, int x, int y, int newval, int force)
+{
+    int pixel_x, pixel_y;
+    int tl_x = 0, tl_y = 0, br_x = 0, br_y = 0;
+    struct window * map = vh_get_window(0);
+    vh_tile *oldtile, *newtile;
+
+    if (data_array[y][x] != newval || force)
+    {
+        data_array[y][x] = newval;
+
+        pixel_x = (map->w / 2) + V_MAP_XMOD*(x - y + vh_view_y - vh_view_x);
+        pixel_y = (map->h / 2) + V_MAP_YMOD*(x + y - vh_view_y - vh_view_x);
+
+        if (pixel_x < -VH_CLIPMARGIN ||
+            pixel_y < -VH_CLIPMARGIN ||
+            pixel_x > vh_screen->w + VH_CLIPMARGIN ||
+            pixel_y > vh_screen->h + VH_CLIPMARGIN)
+            return;
+
+        oldtile = vh_get_tile(data_array[y][x]);
+        newtile = vh_get_tile(newval);
+
+        if (data_array != vh_map_back)
+        {
+            if (oldtile)
+            {
+                tl_x = oldtile->xmod;
+                tl_y = oldtile->ymod;
+
+                br_x = oldtile->xmod + oldtile->graphic->w;
+                br_y = oldtile->ymod + oldtile->graphic->h;
+            }
+
+            if (newtile)
+            {
+                tl_x = min(newtile->xmod, tl_x);
+                tl_y = min(newtile->ymod, tl_y);
+
+                br_x = max(br_x, newtile->xmod + newtile->graphic->w);
+                br_y = max(br_y, newtile->ymod + newtile->graphic->h);
+            }
+
+            tl_x += pixel_x;
+            tl_y += pixel_y;
+            br_x += pixel_x;
+            br_y += pixel_y;
+
+            if (data_array == vh_map_mon)
+                /* allow for the heart icon on pets */
+                tl_y -= 10;
+        }
+        else
+        {
+            /* floor tiles tend to be placeholders until we reach draw_level, so we do this manually */
+            tl_x = pixel_x - 56;
+            tl_y = pixel_y - 100; /* 100 pixels accounts for possible walls, too */
+            br_x = pixel_x + 56;
+            br_y = pixel_y + 22;
+        }
+
+        vh_add_to_clipregion(tl_x, tl_y, br_x, br_y);
+    }
+}
+
+
+
+/* the dungeon symbol (S_stone, S_room, ...) that a glyph stands for, or
+ * MAXPCHARS if it is not one; the core has separate glyphs for places
+ * that are unexplored or blank, which we draw like solid stone */
+static int vh_glyph_to_cmap(int glyph)
+{
+    if (glyph_is_unexplored(glyph) || glyph_is_nothing(glyph))
+        return S_stone;
+
+    return glyph_to_cmap(glyph);
+}
+
+
+/* the special attributes of what a glyph shows (MG_PET and so on) */
+static unsigned int vh_glyph_attributes(int glyph, coordxy x, coordxy y)
+{
+    glyph_info glyphinfo;
+
+    map_glyphinfo(x, y, glyph, 0, &glyphinfo);
+    return glyphinfo.gm.glyphflags;
+}
+
+
+void vh_print_glyph(winid window, coordxy x, coordxy y,
+                          const glyph_info *glyphinfo,
+                          const glyph_info *bkglyphinfo UNUSED)
+{
+    vh_print_glyph_internal(window, x, y, glyphinfo->glyph);
+}
+
+
+static void vh_print_glyph_internal(winid window, coordxy x, coordxy y, int glyph)
+{
+    struct obj  *obj;
+    struct trap *trap;
+    int memglyph;
+    int cmap = vh_glyph_to_cmap(glyph);
+
+    /* if we're blind, we also need to print what we remember under us */
+    if (!cansee(x,y) && x == u.ux && y == u.uy)
+    {
+        memglyph = levl[x][y].glyph;
+        if (glyph != memglyph)
+            vh_print_glyph_internal(window, x, y, memglyph);
+    }
+
+    int map_mon = vh_map_mon[y][x];
+    int map_obj = vh_map_obj[y][x];
+    int map_trap = vh_map_trap[y][x];
+    int map_back = vh_map_back[y][x];
+    int map_special = V_TILE_NONE;
+    int map_furniture = vh_map_furniture[y][x];
+    int darkness = vh_map_tile_is_dark[y][x];
+
+    vh_map_glyph[y][x] = glyph;
+
+    /* check wether we are swallowed, if so, return, because nothing but the swallow graphic will be drawn anyway */
+    if (glyph_is_swallow(glyph))
+    {
+        /* we only SET vh_map_swallow here; we expect vh_draw_level to reset it */
+        vh_map_swallow = vh_tilemap_engulf[(glyph-GLYPH_SWALLOW_OFF) >> 3];
+        return;
+    }
+
+
+    /* Nethack will only show us one glyph per position. We need up to 4 "things" per mapsquare:
+     * monsters, objects, traps & furniture, floor & walls.
+     * Therefore we rely on the glyph only for monsters (which are never covered) and magical vision
+     * where we can't just display eg the object a telepathically seen monster is standing on,
+     * because that would be cheating. */
+    if (cansee(x,y))
+    {
+        /* various special effects, these occur only during the player's turn and should be
+         * layered on top of everything else */
+        if (glyph_is_cmap_zap(glyph))
+            map_special = vh_tilemap_misc[cmap];
+        else if (glyph_is_explosion(glyph))
+            map_special = EXPTILEOFFSET + (glyph - GLYPH_EXPLODE_OFF);
+        else if (cmap >= S_digbeam && cmap <= S_ss4)
+            /* digbeam, camera flash, boomerang, magic resistance: these are not floor tiles ... */
+            map_special = vh_tilemap_misc[cmap];
+        else if (cmap == S_poisoncloud)
+            map_special = V_MISC_STINKING_CLOUD;
+
+        /* if the player is invisible and can't see himself, nethack does not print a
+         * glyph for him; we need to insert it ourselves */
+        if (x == u.ux && y == u.uy && !canseeself())
+        {
+            vh_map_glyph[y][x] = monnum_to_glyph(u.umonnum, flags.female ? FEMALE : MALE);
+            vh_map_specialattr[y][x] = 0; /* you can't be your own pet */
+            map_mon = V_MISC_PLAYER_INVIS;
+        }
+        /* We rely on the glyph for monsters, as they are never covered by anything
+         * at the start of the turn and dealing with them manually is ugly */
+        else if (glyph_is_monster(glyph))
+        {
+            /* we need special attributes, so that we can highlight the pet */
+            vh_map_specialattr[y][x] = vh_glyph_attributes(glyph, x, y);
+
+            map_mon = vh_monster_to_tile(glyph_to_mon(glyph),
+                                               (vh_map_specialattr[y][x] & MG_FEMALE) != 0, x, y);
+        }
+        /* handle invisible monsters */
+        else if (glyph_is_invisible(glyph))
+        {
+            vh_map_specialattr[y][x] = vh_glyph_attributes(glyph, x, y);
+            map_mon = V_MISC_INVISIBLE_MONSTER;
+        }
+        /* handle monsters you are warned of */
+        else if (glyph_is_warning(glyph))
+        {
+            map_mon = V_MISC_WARNLEV_1 + glyph_to_warning(glyph);
+            vh_map_specialattr[y][x] = vh_glyph_attributes(glyph, x, y);
+        }
+        /* however they may be temporarily obscured by magic effects... */
+        else if (map_special == V_TILE_NONE)
+            map_mon = V_TILE_NONE;
+
+        /* visible objects that are not covered by lava */
+        if ((obj = vobj_at(x,y)) && !covers_objects(x,y))
+        {
+            /* glyph_to_obj(obj_to_glyph(foo)) looks like nonsense, but is actually an elegant
+             * way of handling hallucination, especially the complicated matter of hallucinated
+             * corpses... */
+            map_obj = vh_object_to_tile(glyph_to_obj(obj_to_glyph(obj, rn2_on_display_rng)), x, y, NULL);
+        }
+        /* just to make things interesting, the above does not handle thrown/kicked objects... */
+        else if (glyph_is_object(glyph))
+        {
+            map_obj = vh_object_to_tile(glyph_to_obj(glyph), x, y, NULL);
+        }
+        else
+            map_obj = V_TILE_NONE;
+
+        /* traps that are not covered by lava and have been seen */
+        if ((trap = t_at(x,y)) && !covers_traps(x,y) && trap->tseen)
+        {
+            map_trap = vh_tilemap_misc[trap_to_defsym(trap->ttyp)];
+        }
+        else
+            map_trap = V_TILE_NONE;
+
+        /* handle furniture: altars, stairs,...
+         * furniture is separated out from walls and floors, so that it can be used on any
+         * type of floor, rather than producing a discolored blob*/
+        if (cmap >= S_upstair && cmap <= S_fountain)
+        {
+            /* this is a mimic pretending to be part of the dungeon */
+            map_furniture = vh_tilemap_misc[cmap];
+            map_back = V_TILE_FLOOR_COBBLESTONE;
+        }
+        else if (IS_FURNITURE(levl[x][y].typ))
+        {
+            map_furniture = vh_tilemap_misc[vh_glyph_to_cmap(back_to_glyph(x,y))];
+            /* furniture is only found in rooms, so set the background type */
+            map_back = V_TILE_FLOOR_COBBLESTONE;
+        }
+        else if (cmap >= S_ndoor && cmap <= S_tree)
+        {
+            /* this is a mimic pretending to be part of the dungeon */
+            map_furniture = vh_tilemap_misc[cmap];
+            map_back = V_TILE_FLOOR_ROUGH;
+        }
+        else if (V_EXTRA_FURNITURE(levl[x][y].typ))
+        {
+            /* this stuff is not furniture, but we need to draw it at the same time,
+             * so we pack it in with the furniture ...*/
+            map_furniture = vh_tilemap_misc[vh_glyph_to_cmap(back_to_glyph(x,y))];
+            map_back = V_TILE_FLOOR_ROUGH;
+        }
+        else
+        {
+            map_furniture = V_TILE_NONE;
+            map_back = vh_tilemap_misc[vh_glyph_to_cmap(back_to_glyph(x,y))];
+            if (map_special == V_TILE_NONE && cmap == S_cloud && back_to_glyph(x,y) != glyph)
+                map_special = V_MISC_STINKING_CLOUD;
+        }
+
+        /* physically seen tiles cannot be dark */
+        vh_map_tile_is_dark[y][x] = 0;
+    }
+
+    /* location seen via some form of magical vision OR
+     * when a save is restored*/
+    else
+    {
+        /* if we can see a monster here, it will be re-shown explicitly */
+        map_mon = V_TILE_NONE;
+
+        /* need to clear special effect explicitly here:
+         * if we just got blinded by lightnig, the beam will remain onscreen otherwise */
+        map_special = V_TILE_NONE;
+
+        /* monsters */
+        if (glyph_is_monster(glyph))
+        {
+            vh_map_specialattr[y][x] = vh_glyph_attributes(glyph, x, y);
+
+            map_mon = vh_monster_to_tile(glyph_to_mon(glyph),
+                                               (vh_map_specialattr[y][x] & MG_FEMALE) != 0, x, y);
+
+            /* if seen telepathically in an unexplored area, it might not have a floor */
+            if (map_back == V_MISC_UNMAPPED_AREA && levl[x][y].typ != STONE)
+                map_back = V_MISC_FLOOR_NOT_VISIBLE;
+        }
+
+        /* handle invisible monsters */
+        else if (glyph_is_invisible(glyph))
+        {
+            vh_map_specialattr[y][x] = vh_glyph_attributes(glyph, x, y);
+            map_mon = V_MISC_INVISIBLE_MONSTER;
+        }
+
+        /* handle monsters you are warned of */
+        else if (glyph_is_warning(glyph))
+        {
+            map_mon = V_MISC_WARNLEV_1 + glyph_to_warning(glyph);
+            if (map_back == V_MISC_UNMAPPED_AREA && levl[x][y].typ != STONE)
+                map_back = V_MISC_FLOOR_NOT_VISIBLE;
+        }
+
+        /* same as above, for objects */
+        else if (glyph_is_object(glyph))
+        {
+            map_obj = vh_object_to_tile(glyph_to_obj(glyph), x, y, NULL);
+            if (map_back == V_MISC_UNMAPPED_AREA && levl[x][y].typ != STONE)
+                map_back = V_MISC_FLOOR_NOT_VISIBLE;
+        }
+
+        /* traps are not seen magically (I think?), so this only triggers when loading a level */
+        else if (glyph_is_trap(glyph))
+        {
+            map_trap = vh_tilemap_misc[cmap];
+            if (map_back == V_MISC_UNMAPPED_AREA)
+                map_back = V_MISC_FLOOR_NOT_VISIBLE;
+        }
+	
+        else if (cmap < MAXPCHARS)
+        {
+            /* Nethack shows us the cmaps, therefore there are no traps or objects here */
+            map_obj = V_TILE_NONE;
+            map_trap = V_TILE_NONE;
+
+            /* IS_FURNITURE() may be true while the cmap is S_stone for dark rooms  */
+            if (IS_FURNITURE(levl[x][y].typ) && cmap != S_stone)
+            {
+                map_furniture = vh_tilemap_misc[cmap];
+                map_back = V_TILE_FLOOR_COBBLESTONE;
+            }
+            else if (V_EXTRA_FURNITURE(levl[x][y].typ) && cmap != S_stone)
+            {
+                /* V_EXTRA_FURNITURE = doors, drawbridges, iron bars
+                 * that stuff is not furniture, but we need to draw it at the same time,
+                 * so we pack it in with the furniture ...*/
+                map_furniture = vh_tilemap_misc[vh_glyph_to_cmap(back_to_glyph(x,y))];
+                map_back = V_TILE_FLOOR_ROUGH;
+            }
+            else
+            {
+                map_furniture = V_TILE_NONE;
+                map_back = vh_tilemap_misc[cmap];
+            }
+        }
+
+        /* When a save is restored, we are shown a number of glyphs for objects, traps, etc
+         * whose background we actually know and can display, even though we can't physically see it*/
+        if (levl[x][y].seenv != 0 && map_back == V_MISC_FLOOR_NOT_VISIBLE)
+        {
+            if (IS_FURNITURE(levl[x][y].typ))
+            {
+                map_furniture = vh_tilemap_misc[vh_glyph_to_cmap(back_to_glyph(x,y))];
+                /* furniture is only found in rooms, so set the background type */
+                map_back = V_TILE_FLOOR_COBBLESTONE;
+            }
+            else if (V_EXTRA_FURNITURE(levl[x][y].typ))
+            {
+                /* this stuff is not furniture, but we need to draw it at the same time,
+                 * so we pack it in with the furniture ...*/
+                map_furniture = vh_tilemap_misc[vh_glyph_to_cmap(back_to_glyph(x,y))];
+                map_back = V_TILE_FLOOR_ROUGH;
+            }
+            else
+            {
+                map_furniture = V_TILE_NONE;
+                map_back = vh_tilemap_misc[vh_glyph_to_cmap(back_to_glyph(x,y))];
+            }
+        }
+
+        /* handle unlit room tiles; until now we were assuming them to be lit; whereas tiles
+         * converted via vh_tilemap_misc are currently V_TILE_NONE */
+        if ( ((!levl[x][y].waslit) && map_back == V_TILE_FLOOR_COBBLESTONE) ||
+           (levl[x][y].typ == ROOM && map_back == V_MISC_UNMAPPED_AREA &&
+           levl[x][y].seenv))
+        {
+            map_back = V_TILE_FLOOR_COBBLESTONE;
+            vh_map_tile_is_dark[y][x] = 2;
+        }
+        else
+            vh_map_tile_is_dark[y][x] = 1;
+    }
+
+    /* if the lightlevel changed, we need to force the tile to be updated */
+    int force_update = (darkness != vh_map_tile_is_dark[y][x]);
+
+
+    /* fix drawbriges, so they don't start in the middle of the moat when they're open */
+    /* horizontal drawbridges */
+    if (levl[x][y].typ == DOOR &&
+       levl[x-1][y].typ == DRAWBRIDGE_DOWN && levl[x-1][y].seenv)
+    {
+        map_furniture = V_MISC_HODBRIDGE;
+        switch (levl[x][y].drawbridgemask & DB_UNDER)
+        {
+            case DB_MOAT:  
+                vh_set_map_data(vh_map_back, x-1, y, vh_tilemap_misc[S_pool], force_update);
+                break;
+
+            case DB_LAVA:
+                vh_set_map_data(vh_map_back, x-1, y, vh_tilemap_misc[S_lava], force_update);
+                break;
+
+            case DB_ICE:
+                vh_set_map_data(vh_map_back, x-1, y, vh_tilemap_misc[S_ice], force_update);
+                break;
+
+            case DB_FLOOR:
+                vh_set_map_data(vh_map_back, x-1, y, vh_tilemap_misc[S_room], force_update);
+                break;
+        }
+    }
+
+
+    /* vertical drawbridges */
+    if (levl[x][y].typ == DOOR &&
+       levl[x][y-1].typ == DRAWBRIDGE_DOWN && levl[x][y-1].seenv)
+    {
+        map_furniture = V_MISC_VODBRIDGE;
+        switch (levl[x][y].drawbridgemask & DB_UNDER)
+        {
+            case DB_MOAT:
+                vh_set_map_data(vh_map_back, x, y-1, vh_tilemap_misc[S_pool], force_update);
+                break;
+
+            case DB_LAVA:
+                vh_set_map_data(vh_map_back, x, y-1, vh_tilemap_misc[S_lava], force_update);
+                break;
+
+            case DB_ICE:
+                vh_set_map_data(vh_map_back, x, y-1, vh_tilemap_misc[S_ice], force_update);
+                break;
+
+            case DB_FLOOR:
+                vh_set_map_data(vh_map_back, x, y-1, vh_tilemap_misc[S_room], force_update);
+                break;
+        }
+    }
+
+    /* write new map data */
+
+    vh_set_map_data(vh_map_mon, x, y, map_mon, force_update);
+    vh_set_map_data(vh_map_obj, x, y, map_obj, force_update);
+    vh_set_map_data(vh_map_trap, x, y, map_trap, force_update);
+    vh_set_map_data(vh_map_specialeff, x, y, map_special, force_update);
+    vh_set_map_data(vh_map_furniture, x, y, map_furniture, force_update);
+    vh_set_map_data(vh_map_back, x, y, map_back, force_update);
+}
+
+
+
+static void vh_clear_walls(int y, int x)
+{
+    vh_maptile_wall[y][x].west = V_TILE_NONE;
+    vh_maptile_wall[y][x].north = V_TILE_NONE;
+    vh_maptile_wall[y][x].east = V_TILE_NONE;
+    vh_maptile_wall[y][x].south = V_TILE_NONE;
+}
+
+
+
+static void vh_clear_floor_edges(int y, int x)
+{
+    int i;
+    for (i = 0; i < 12; i++)
+        vh_maptile_floor_edge[y][x].dir[i] = V_TILE_NONE;
+}
+
+
+
+/*****************************************************************************
+ * 4) Computing map data
+ *****************************************************************************/
+
+static void vh_init_floor_decors(int num_decors)
+{
+    int i, j, k;
+    int lx, ly;
+
+    if (!svn.nroom)
+        return; /* the level doesn't have distinct rooms, so do nothing */
+
+    /* after putting a decor in room roomno, we calculate (roomno + 5) modulo svn.nroom.
+     * (svn.nroom is the global containing the number of rooms on the level) */
+    int roomno = 0;
+    /* when roomno wraps we also add wrapadd, to ensure that a different bunch of rooms gets the next few decorations
+     * this will distibute decorations seemingly at random but repeatably throughout the level
+     * (rooms are sorted from left to right, so a step of 1 would leave most decorations on the left side)*/
+    int wrapadd = (svn.nroom % 5) ? 0 : 1;
+
+    /* if placing a decor fails, try at most retries other rooms */
+    int retries;
+
+    /* did we manage to place the deco?  */
+    int placed;
+
+    int old_deco, old_deco2;
+    int deco_height;
+    int deco_width;
+    int xoffset, yoffset;
+
+    int current_deco = V_FLOOR_CARPET;
+
+    /* reset the room indices and map decor arrays */
+    for (i = 0; i < V_MAP_HEIGHT; i++)
+    {
+        memset(vh_room_indices[i], 0, V_MAP_WIDTH);
+        memset(vh_map_deco[i], 0, V_MAP_WIDTH);
+    }
+
+    /* init room indices */
+    for (i = 0; i < svn.nroom; i++)
+        for (j = svr.rooms[i].ly; j <= svr.rooms[i].hy; j++)
+            memset(&vh_room_indices[j][svr.rooms[i].lx], (i+1), (svr.rooms[i].hx-svr.rooms[i].lx+1));
+
+    /* do no more if we're on the rogue level or in the mines, because decors there look dumb */
+#ifdef REINCARNATION
+    if (Is_rogue_level(&u.uz))
+        return;
+#endif
+    s_level * lev;
+    if (In_mines(&u.uz) && ((lev = Is_special(&u.uz)) == 0 || !lev->flags.town))
+        return;
+
+    for (i = 0; i < num_decors; i++)
+    {
+        retries = svn.nroom;
+        placed = 0;
+        switch (roomno % 3)
+        {
+            case 0: current_deco = V_FLOOR_CARPET; break;
+            case 1: current_deco = V_FLOOR_MURAL; break;
+            case 2: current_deco = V_FLOOR_MURAL2; break;
+        }
+
+        deco_width = floorstyles[current_deco].x;
+        deco_height = floorstyles[current_deco].y;
+
+        while (retries-- && !placed)
+        {
+            lx = svr.rooms[roomno].lx;
+            ly = svr.rooms[roomno].ly;
+            while (ly <= svr.rooms[roomno].hy && (old_deco = (vh_map_deco[ly][lx] >> 4)) != 0)
+            {
+                while (lx <= svr.rooms[roomno].hx && (old_deco2 = (vh_map_deco[ly][lx] >> 4)) != 0)
+                    lx += floorstyles[old_deco2-1].x;
+                ly += floorstyles[old_deco-1].y;
+                lx = svr.rooms[roomno].lx;
+            }
+
+            if ((svr.rooms[roomno].hx - lx + 1) >= deco_width &&
+                (svr.rooms[roomno].hy - ly + 1) >= deco_height)
+            {
+                placed = 1;
+                for (j=0; j<deco_height; j++)
+                    for (k=0; k<deco_width;k++)
+                        vh_map_deco[ly+j][lx+k] = ((current_deco+1) << 4) + (j*deco_width+k);
+            }
+        }
+
+        if (!retries && !placed)
+            /* placing this one failed, so trying to place others is futile  */
+            break;
+
+        roomno += 5;
+        if (roomno > svn.nroom)
+            roomno = (roomno % svn.nroom) + wrapadd;
+    }
+
+    /* centre the decorations in the rooms, as the previous code always plces them in the top corner*/
+    for (i = 0; i < svn.nroom; i++)
+    {
+        lx = svr.rooms[i].lx;
+        ly = svr.rooms[i].ly;
+
+        while (vh_map_deco[ly][lx] != 0 && lx <= svr.rooms[i].hx)
+            lx++;
+
+        deco_width = lx - svr.rooms[i].lx;
+        lx = svr.rooms[i].lx;
+
+        while (vh_map_deco[ly][lx] != 0 && ly <= svr.rooms[i].hy)
+            ly++;
+
+        deco_height = ly - svr.rooms[i].ly;
+        xoffset = (int)((svr.rooms[i].lx + svr.rooms[i].hx + 1)/2.0 - deco_width/2.0);
+        yoffset = (int)((svr.rooms[i].ly + svr.rooms[i].hy + 1)/2.0 - deco_height/2.0);
+
+        for (j = deco_height-1; j >= 0; j--)
+            for (k = deco_width-1; k >= 0; k--)
+                vh_map_deco[yoffset + j][xoffset + k] = vh_map_deco[svr.rooms[i].ly + j][svr.rooms[i].lx + k];
+
+        for (j = svr.rooms[i].ly; j < yoffset; j++)
+            memset(&vh_map_deco[j][svr.rooms[i].lx], 0, (svr.rooms[i].hx-svr.rooms[i].lx+1));
+
+        for (j = svr.rooms[i].ly; j <= svr.rooms[i].hy; j++)
+            memset(&vh_map_deco[j][svr.rooms[i].lx], 0, (xoffset - svr.rooms[i].lx));
+    }
+}
+
+
+
+static void vh_get_wall_tiles(int y, int x)
+{
+    int style;
+
+    if (!levl[x][y].seenv)
+        return;
+
+    /* x - 1: west wall  */
+    if (x > 0 && vh_map_back[y][x - 1] != V_TILE_WALL_GENERIC && vh_map_back[y][x - 1] != V_MISC_UNMAPPED_AREA)
+    {
+        style = vh_get_wall_decor(vh_map_back[y][x - 1], y, x, y, x-1);
+        vh_maptile_wall[y][x].west = walltiles[style].west;
+    }
+    else
+        vh_maptile_wall[y][x].west = V_TILE_NONE;
+
+    /* y - 1: north wall  */
+    if (y > 0 && vh_map_back[y - 1][x] != V_TILE_WALL_GENERIC && vh_map_back[y - 1][x] != V_MISC_UNMAPPED_AREA)
+    {
+        style = vh_get_wall_decor(vh_map_back[y - 1][x], y, x, y - 1, x);
+        vh_maptile_wall[y][x].north = walltiles[style].north;
+    }
+    else
+        vh_maptile_wall[y][x].north = V_TILE_NONE;
+
+    /* x + 1: east wall  */
+    if (x < V_MAP_WIDTH - 1 && vh_map_back[y][x + 1] != V_TILE_WALL_GENERIC &&
+        vh_map_back[y][x + 1] != V_MISC_UNMAPPED_AREA)
+    {
+        style = vh_get_wall_decor(vh_map_back[y][x + 1], y, x, y, x + 1);
+        vh_maptile_wall[y][x].east = walltiles[style].east;
+    }
+    else
+        vh_maptile_wall[y][x].east = V_TILE_NONE;
+
+    /* y + 1: south wall  */
+    if (y < V_MAP_HEIGHT - 1 && vh_map_back[y + 1][x] != V_TILE_WALL_GENERIC &&
+        vh_map_back[y + 1][x] != V_MISC_UNMAPPED_AREA)
+    {
+        style = vh_get_wall_decor(vh_map_back[y + 1][x], y, x, y + 1, x);
+        vh_maptile_wall[y][x].south = walltiles[style].south;
+    }
+    else
+        vh_maptile_wall[y][x].south = V_TILE_NONE;
+}
+
+
+
+static int vh_get_floor_tile(int tile, int y, int x)
+{
+    int style;
+    int deco_pos;
+    unsigned char deco = vh_map_deco[y][x];
+
+    if (deco && tile == V_TILE_FLOOR_COBBLESTONE)
+    {
+        style = (deco >> 4) - 1;
+        deco_pos = (int)(deco & 0x0F);
+        return floorstyles[style].array[deco_pos];
+    }
+
+    style = vh_get_floor_decor(tile, y, x);
+    deco_pos = floorstyles[style].x * (y % floorstyles[style].y) + (x % floorstyles[style].x);
+    return floorstyles[style].array[deco_pos];
+}
+
+
+
+static void vh_get_floor_edges(int y, int x)
+{
+    int i;
+    int tile = vh_map_back[y][x];
+    int style = V_FLOOR_EDGE_COBBLESTONE;
+
+    point s_delta[4] = {{-1,0}, {0,-1}, {1,0}, {0,1}};
+    point d_delta[4] = {{-1,1}, {-1,-1}, {1,-1}, {1,1}};
+
+   /* Default: no floor edges around tile */
+    vh_clear_floor_edges(y, x);
+
+    /* straight sections */
+    for (i = 0; i < 4; i++)
+    {
+        if (x > 0 && x < V_MAP_WIDTH-s_delta[i].x && y > 0 && y < V_MAP_HEIGHT-s_delta[i].y && 
+            tile != vh_map_back[y+s_delta[i].y][x+s_delta[i].x] &&
+            (tile + vh_map_back[y+s_delta[i].y][x+s_delta[i].x]) !=
+            (V_TILE_FLOOR_WATER + V_TILE_FLOOR_ICE)) /* this prevents borders between water and ice*/
+                vh_maptile_floor_edge[y][x].dir[i] = flooredges[style].dir[i];
+    }
+
+
+    /* "inward pointing" corners */
+    for (i = 4; i < 8; i++)
+    {
+        if ((vh_maptile_floor_edge[y][x].dir[(i+3)%4] != V_TILE_NONE) &&
+            (vh_maptile_floor_edge[y][x].dir[i%4]) != V_TILE_NONE)
+
+            vh_maptile_floor_edge[y][x].dir[i] = flooredges[style].dir[i];
+    }
+
+
+    /* "outward pointing" corners */
+    for (i = 8; i < 12; i++)
+    {
+        if ((vh_maptile_floor_edge[y][x].dir[(i+3)%4] == V_TILE_NONE) &&
+            (vh_maptile_floor_edge[y][x].dir[i%4] == V_TILE_NONE) &&
+            x > 0 && x < V_MAP_WIDTH - 1 && y > 0 && y < V_MAP_HEIGHT - 1 && 
+            tile != vh_map_back[y+d_delta[i%4].y][x+d_delta[i%4].x] &&
+            (tile + vh_map_back[y+d_delta[i%4].y][x+d_delta[i%4].x]) != 
+            (V_TILE_FLOOR_WATER + V_TILE_FLOOR_ICE))
+
+            vh_maptile_floor_edge[y][x].dir[i] = flooredges[style].dir[i];
+    }
+
+/*    for (i = 0; i < 12; i++)
+        if (!vh_maptile_floor_edge[y][x].dir[i])
+            vh_maptile_floor_edge[y][x].dir[i] = V_TILE_NONE;*/
+}
+
+
+
+/* get room index is only used to semi-randomly select room decorations
+ * therefore the number we return can be as bogus as we want, so long as
+ * it's consistently the same. Using the current depth will provide a bit of
+ * variety on the maze levels...*/
+static int vh_get_room_index(int x, int y)
+{
+    int rindex;
+    if (svn.nroom == 0) /* maze levels */
+        return u.uz.dlevel;
+
+    if (In_mines(&u.uz)) /* The mines are a patchwork dungeon otherwise :( */
+        return (u.uz.dlevel + svn.nroom); /* cleverly prevent a repetitive sequence :P */
+
+    rindex = vh_room_indices[y][x];
+    if (!rindex)
+        return (u.uz.dlevel + svn.nroom);
+
+    return rindex;
+}
+
+
+/*
+ * Convert wall tile index (ie. wall type) to an associated decoration style.
+ */
+static int vh_get_wall_decor(
+    int floortype,
+    int wally, int wallx,
+    int floory, int floorx
+)
+{
+    int roomid;
+
+#ifdef REINCARNATION
+    if (Is_rogue_level(&u.uz))
+        return V_WALL_LIGHT;
+#endif
+
+    switch (floortype)
+    {
+        case V_TILE_FLOOR_ROUGH:
+        case V_TILE_FLOOR_ROUGH_LIT:
+            return V_WALL_ROUGH; 
+        case V_MISC_FLOOR_NOT_VISIBLE:
+        case V_TILE_FLOOR_COBBLESTONE:
+        {
+            roomid = vh_get_room_index(floorx, floory);
+            switch(roomid % 4)
+            {
+                case 0: return V_WALL_STUCCO;
+                case 1: return V_WALL_BRICK + ((wally*wallx+wally+wallx)%5);
+                case 2: return V_WALL_VINE_COVERED;
+                case 3: return V_WALL_MARBLE;
+            }
+        }
+        default:
+            return V_WALL_BRICK; 
+    }
+}
+
+
+/*
+ * Convert floor tile index (ie. floor type) to an associated decoration style.
+ */
+static int vh_get_floor_decor(
+  int floorstyle,
+  int floory, int floorx
+)
+{
+    int roomid;
+#ifdef REINCARNATION
+    if (Is_rogue_level(&u.uz))
+        return V_FLOOR_DARK;
+#endif
+
+    switch (floorstyle)
+    {
+        case V_TILE_FLOOR_ROUGH:     return V_FLOOR_ROUGH; 
+        case V_TILE_FLOOR_ROUGH_LIT: return V_FLOOR_ROUGH_LIT;
+        case V_TILE_FLOOR_COBBLESTONE:
+        {
+            roomid = vh_get_room_index(floorx, floory);
+            switch(roomid % 4)
+            {
+                case 0: return V_FLOOR_CERAMIC;
+                case 1: return V_FLOOR_COBBLESTONE;
+                case 2: return V_FLOOR_MOSS_COVERED;
+                case 3: return V_FLOOR_MARBLE;
+            }
+        }
+        case V_TILE_FLOOR_WATER:     return V_FLOOR_WATER;
+        case V_TILE_FLOOR_ICE:       return V_FLOOR_ICE;
+        case V_TILE_FLOOR_AIR:       return V_FLOOR_AIR;
+        case V_TILE_FLOOR_LAVA:      return V_FLOOR_LAVA;
+        case V_TILE_FLOOR_DARK:      return V_FLOOR_DARK;
+        default:                     return V_FLOOR_COBBLESTONE; 
+    }
+}
+
+
+
+/*****************************************************************************
+ * 5) Interface functions for windowing
+ *****************************************************************************/
+
+char * vh_map_square_description(point target, int include_seen)
+{
+    struct permonst *pm;
+    char   *out_str, look_buf[BUFSZ];
+    char   temp_buf[BUFSZ], coybuf[QBUFSZ];  
+    char   monbuf[BUFSZ];
+    struct monst *mtmp = (struct monst *) 0;
+    const char *firstmatch;
+    int n_objs;
+    struct obj * obj;
+
+    if ((target.x < 1) || (target.x >= V_MAP_WIDTH) || (target.y < 0) || (target.y >= V_MAP_HEIGHT))
+       return NULL;
+
+    /* All of monsters, objects, traps and furniture get descriptions */
+    if ((vh_map_mon[target.y][target.x] != V_TILE_NONE))
+    {
+        out_str = malloc(BUFSZ);
+        out_str[0] = '\0';
+
+        look_buf[0] = '\0';
+        monbuf[0] = '\0';
+        pm = lookat(target.x, target.y, look_buf, monbuf);
+        firstmatch = look_buf;
+        if (*firstmatch)
+        {
+            mtmp = m_at(target.x, target.y);
+            Sprintf(temp_buf, "%s", (pm == &mons[PM_COYOTE]) ? coyotename(mtmp,coybuf) : firstmatch);
+            strncat(out_str, temp_buf, BUFSZ-strlen(out_str)-1);
+        }
+        if (include_seen)
+        {
+            if (monbuf[0])
+            {
+                sprintf(temp_buf, " [seen: %s]", monbuf);
+                strncat(out_str, temp_buf, BUFSZ-strlen(out_str)-1);
+            }
+        }
+        return out_str;
+    }
+    else if (vh_map_obj[target.y][target.x] != V_TILE_NONE)
+    {
+        out_str = malloc(BUFSZ);
+        look_buf[0] = '\0';
+        monbuf[0] = '\0';
+        lookat(target.x, target.y, look_buf, monbuf);
+        
+        n_objs = 0;
+        obj = svl.level.objects[target.x][target.y];
+        while(obj)
+        {
+            n_objs++;
+            obj = obj->nexthere;
+        }
+        
+        if (n_objs > 1)
+            snprintf(out_str, BUFSZ, "%s (+%d other object%s)", look_buf, n_objs - 1, (n_objs > 2) ? "s" : "");
+        else
+            strncpy(out_str, look_buf, BUFSZ);
+
+        return out_str;
+    }
+    else if ((vh_map_trap[target.y][target.x] != V_TILE_NONE) ||
+             (vh_map_furniture[target.y][target.x] != V_TILE_NONE))
+    {
+        out_str = malloc(BUFSZ);
+        lookat(target.x, target.y, out_str, monbuf);
+
+        return out_str;
+    }
+
+    return NULL;
+}
+
+point vh_mouse_to_map(point mouse)
+{
+    struct window * map = vh_get_window(0);
+
+    return vh_px_to_map(mouse, map->w, map->h, vh_view_x, vh_view_y);
+}
+
+point vh_map_to_mouse(point mappos)
+{
+    struct window * map = vh_get_window(WIN_MAP);
+
+    return vh_map_to_px(mappos, map->w, map->h, vh_view_x, vh_view_y);
+}
+
+int vh_get_map_action(point mappos)
+{
+    int mapglyph_offset;
+
+    /* Off-map squares have no default action */
+    if ((mappos.x < 1) || (mappos.x >= V_MAP_WIDTH) ||
+        (mappos.y < 0) || (mappos.y >= V_MAP_HEIGHT))
+        return 0;
+
+
+    /* Target is at least 2 squares away */
+    if ((abs(u.ux-mappos.x) >= 2) || (abs(u.uy-mappos.y) >= 2))
+        return V_ACTION_TRAVEL;
+
+    /* Monster on target square */
+    if (vh_map_mon[mappos.y][mappos.x] != V_TILE_NONE &&
+        (u.ux != mappos.x || u.uy != mappos.y))
+        return V_ACTION_MOVE_HERE;
+
+    /* Object on target square */
+    if (vh_map_obj[mappos.y][mappos.x] != V_TILE_NONE &&
+        u.ux == mappos.x && u.uy == mappos.y)
+    {
+        mapglyph_offset = vh_map_obj[mappos.y][mappos.x];
+        switch(mapglyph_offset - OBJTILEOFFSET)
+        {
+            case LARGE_BOX:
+            case ICE_BOX:
+            case CHEST:
+                return V_ACTION_LOOT;
+
+            default:
+                return V_ACTION_PICK_UP;
+        }
+    }
+
+    /* map feature on target square */
+    if (vh_map_furniture[mappos.y][mappos.x] != V_TILE_NONE)
+    {
+        if ((u.ux == mappos.x) && (u.uy == mappos.y))
+            switch (vh_map_furniture[mappos.y][mappos.x])
+            {
+                case V_MISC_STAIRS_DOWN:
+                case V_MISC_LADDER_DOWN:
+                    return V_ACTION_GO_DOWN;
+
+                case V_MISC_STAIRS_UP:
+                case V_MISC_LADDER_UP:
+                    return V_ACTION_GO_UP;
+
+                case V_MISC_FOUNTAIN:
+                    return V_ACTION_DRINK;
+            }
+
+        else
+            switch (vh_map_furniture[mappos.y][mappos.x])
+            {
+                case V_MISC_VDOOR_WOOD_CLOSED:
+                case V_MISC_HDOOR_WOOD_CLOSED:
+                    return V_ACTION_OPEN_DOOR;
+            }
+    }
+
+    /* default action for your own square */
+    if (u.ux == mappos.x && u.uy == mappos.y)
+        return V_ACTION_SEARCH;
+
+    /* default action for adjacent squares (nonadjacent squares were handled further up)*/
+    /* a boulder is pushed by stepping into it; travel will not do that,
+     * because the game does not push boulders while running */
+    if (vh_map_obj[mappos.y][mappos.x] == OBJTILEOFFSET + BOULDER)
+        return V_ACTION_MOVE_HERE;
+
+    /* if the square contains an object and there is no monster ther, use trvel after all
+     * to suppress the messegebox listing the objects */
+    if (vh_map_obj[mappos.y][mappos.x] && !svl.level.monsters[mappos.x][mappos.y])
+        return V_ACTION_TRAVEL;
+
+    if (u.ux != mappos.x || u.uy != mappos.y)
+        return V_ACTION_MOVE_HERE;
+
+    return 0;
+}
+
+
+/* display a context menu for the given map location and return the chosen action */
+int vh_get_map_contextmenu(point mappos)
+{
+    struct window * menu;
+    int mapglyph_offset;
+    int result;
+
+
+    /* Dropdown commands are shown only for valid squares */
+    if ((mappos. x < 1) || (mappos. x >= V_MAP_WIDTH) || (mappos. y < 0) || (mappos. y >= V_MAP_HEIGHT))
+        return(0);
+
+    /* Construct a context-sensitive drop-down menu */
+    menu = vh_create_window_internal(0, NULL, V_WINTYPE_DROPDOWN);
+
+    if ((u.ux == mappos. x) && (u.uy == mappos. y))
+    {
+        /* Add personal options: */
+        vh_create_button(menu, "Engrave", V_ACTION_ENGRAVE);
+        vh_create_button(menu, "Look around", V_ACTION_LOOK_AROUND);
+        vh_create_button(menu, "Monster ability", V_ACTION_MONSTER_ABILITY);
+
+        if (*u.ushops)
+            vh_create_button(menu, "Pay bill", V_ACTION_PAY_BILL);
+
+        vh_create_button(menu, "Pray", V_ACTION_PRAY);
+        vh_create_button(menu, "Rest", V_ACTION_REST);
+        vh_create_button(menu, "Search", V_ACTION_SEARCH);
+        vh_create_button(menu, "Sit", V_ACTION_SIT);
+
+        /* do a minimum check to leave turn undead out for those who _definitely_ can't do it */
+        if (Role_if(PM_CLERIC) || Role_if(PM_KNIGHT) ||
+            objects[SPE_TURN_UNDEAD].oc_name_known)
+            vh_create_button(menu, "Turn undead", V_ACTION_TURN_UNDEAD);
+
+        vh_create_button(menu, "Wipe face", V_ACTION_WIPE_FACE);
+    }
+
+    /* monster options */
+    else if (vh_map_mon[mappos. y][mappos. x] != V_TILE_NONE)
+        if ((abs(u.ux-mappos. x) <= 1) && (abs(u.uy-mappos. y) <= 1))
+        {
+            vh_create_button(menu, "Chat", V_ACTION_CHAT);
+            vh_create_button(menu, "Fight", V_ACTION_FIGHT);
+            vh_create_button(menu, "Name", V_ACTION_NAMEMON);
+        }
+
+
+    /* Add object options: */
+    if (vh_map_obj[mappos. y][mappos. x] != V_TILE_NONE &&
+        (abs(u.ux-mappos. x) <= 1 && abs(u.uy-mappos. y) <= 1))
+    {
+        mapglyph_offset =  vh_map_obj[mappos. y][mappos. x];
+        switch(mapglyph_offset - OBJTILEOFFSET)
+        {
+            /* containers have special options */
+            case LARGE_BOX:
+            case ICE_BOX:
+            case CHEST:
+                if ((u.ux == mappos. x) && (u.uy == mappos. y))
+                {
+                    vh_create_button(menu, "Force lock", V_ACTION_FORCE_LOCK);
+                    vh_create_button(menu, "Loot", V_ACTION_LOOT);
+                    vh_create_button(menu, "Pick up", V_ACTION_PICK_UP);
+                }
+                vh_create_button(menu, "Untrap", V_ACTION_UNTRAP);
+                break;
+
+            case SACK:
+            case OILSKIN_SACK:
+            case BAG_OF_HOLDING:
+            case BAG_OF_TRICKS:
+                if ((u.ux == mappos. x) && (u.uy == mappos. y))
+                {
+                    vh_create_button(menu, "Loot", V_ACTION_LOOT);
+                    vh_create_button(menu, "Pick up", V_ACTION_PICK_UP);
+                }
+                break;
+
+            /* all other objects can merly be picked up */
+            default:
+                if ((u.ux == mappos. x) && (u.uy == mappos. y))
+                    vh_create_button(menu, "Pick up", V_ACTION_PICK_UP);
+                break;
+        }
+    }
+
+
+    /* Add location options: */
+    if (vh_map_furniture[mappos. y][mappos. x] != V_TILE_NONE &&
+        abs(u.ux-mappos. x) <= 1 && abs(u.uy-mappos. y) <= 1)
+    {
+        switch(vh_map_furniture[mappos. y][mappos. x])
+        {
+            case V_MISC_STAIRS_DOWN: case V_MISC_LADDER_DOWN:
+                if ((u.ux == mappos. x) && (u.uy == mappos. y))
+                    vh_create_button(menu, "Go down", V_ACTION_GO_DOWN);
+                break;
+
+            case V_MISC_STAIRS_UP: case V_MISC_LADDER_UP:
+                if ((u.ux == mappos. x) && (u.uy == mappos. y))
+                    vh_create_button(menu, "Go up", V_ACTION_GO_UP);
+                break;
+
+            case V_MISC_FOUNTAIN:
+                if ((u.ux == mappos. x) && (u.uy == mappos. y))
+                    vh_create_button(menu, "Drink", V_ACTION_DRINK);
+                break;
+
+            case V_MISC_VDOOR_WOOD_OPEN: case V_MISC_HDOOR_WOOD_OPEN:
+                if ((u.ux != mappos. x) || (u.uy != mappos. y))
+                {
+                    vh_create_button(menu, "Close door", V_ACTION_CLOSE_DOOR);
+                    vh_create_button(menu, "Untrap", V_ACTION_UNTRAP);
+                    vh_create_button(menu, "Kick", V_ACTION_KICK);
+                }
+                break;
+
+            case V_MISC_VDOOR_WOOD_CLOSED: case V_MISC_HDOOR_WOOD_CLOSED:
+                if ((u.ux != mappos. x) || (u.uy != mappos. y))
+                {
+                    vh_create_button(menu, "Open door", V_ACTION_OPEN_DOOR);
+                    vh_create_button(menu, "Untrap", V_ACTION_UNTRAP);
+                    vh_create_button(menu, "Kick", V_ACTION_KICK);
+                }
+                break;
+
+            case V_MISC_ALTAR:
+                if ((u.ux == mappos. x) && (u.uy == mappos. y))
+                    vh_create_button(menu, "Offer", V_ACTION_OFFER);
+                else
+                    vh_create_button(menu, "Kick", V_ACTION_KICK);
+                break;
+
+            default:
+                if ((u.ux != mappos. x) || (u.uy != mappos. y))
+                    vh_create_button(menu, "Kick", V_ACTION_KICK);
+                break;
+        }
+    }
+
+    /* (known) traps */
+    if (vh_map_trap[mappos. y][mappos. x] != V_TILE_NONE)
+    {
+        vh_create_button(menu, "Untrap", V_ACTION_UNTRAP);
+        if ((u.ux != mappos. x) || (u.uy != mappos. y))
+            if ((abs(u.ux-mappos. x) <= 1) && (abs(u.uy-mappos. y) <= 1))
+                vh_create_button(menu, "Enter trap", V_ACTION_MOVE_HERE);
+    }
+
+    /* move to and look will work for every (mapped) square */
+    if (vh_map_back[mappos. y][mappos. x] != V_TILE_NONE)
+    {
+        if ((u.ux != mappos. x) || (u.uy != mappos. y))    
+            vh_create_button(menu, "Move here", V_ACTION_TRAVEL);
+        vh_create_button(menu, "What's this?", V_ACTION_WHATS_THIS);
+    }
+
+
+    vh_layout_dropdown(menu);
+
+    vh_event_dispatcher(&result, V_RESPOND_INT, menu);
+
+    vh_destroy_window_internal(menu);
+
+    return result;
+}
+
+
+/* convert an action_id into an actual key to be passed to nethack to perform the action */
+int vh_perform_map_action(int action_id, point mappos)
+{
+    switch (action_id)
+    {
+        case V_ACTION_TRAVEL:
+            /* name the destination and queue the game's own travel command;
+             * the game runs it as soon as it is back in its main loop, which
+             * a redraw, doing nothing else, gets it to */
+            iflags.travelcc.x = u.tx = mappos.x;
+            iflags.travelcc.y = u.ty = mappos.y;
+            cmdq_add_ec(CQ_CANNED, dotravel_target);
+            return CMD_REDRAW;
+
+        case V_ACTION_MOVE_HERE:
+            return vh_mappos_to_dirkey(mappos);
+
+        case V_ACTION_LOOT:        return META('l');
+        case V_ACTION_PICK_UP:     return ',';
+        case V_ACTION_GO_DOWN:     return '>';
+        case V_ACTION_GO_UP:       return '<';
+        case V_ACTION_DRINK:       return 'q';
+        case V_ACTION_SEARCH:      return 's';
+        case V_ACTION_ENGRAVE:     return 'E';
+        case V_ACTION_LOOK_AROUND: return ':';
+        case V_ACTION_PAY_BILL:    return 'p';
+        case V_ACTION_OFFER:       return META('o');
+        case V_ACTION_PRAY:        return META('p');
+        case V_ACTION_REST:        return '.';
+        case V_ACTION_SIT:         return META('s');
+        case V_ACTION_TURN_UNDEAD: return META('t');
+        case V_ACTION_WIPE_FACE:   return META('w');
+        case V_ACTION_FORCE_LOCK:  return META('f');
+        case V_ACTION_MONSTER_ABILITY: return META('m');
+
+        case V_ACTION_KICK:
+            vh_eventstack_add(vh_mappos_to_dirkey(mappos),-1,-1, V_RESPOND_CHARACTER);
+            return CTRL('d');
+
+        case V_ACTION_OPEN_DOOR:
+            vh_eventstack_add(vh_mappos_to_dirkey(mappos),-1,-1, V_RESPOND_CHARACTER);
+            return 'o';
+
+        case V_ACTION_UNTRAP:
+            vh_eventstack_add(vh_mappos_to_dirkey(mappos),-1,-1, V_RESPOND_CHARACTER);
+            return META('u');
+
+        case V_ACTION_CLOSE_DOOR:
+            vh_eventstack_add(vh_mappos_to_dirkey(mappos),-1,-1, V_RESPOND_CHARACTER);
+            return 'c';
+
+        case V_ACTION_WHATS_THIS:
+            /* the game's quick look asks for nothing but a position, which
+             * is waiting for it here */
+            vh_eventstack_add(0, mappos.x, mappos.y, V_RESPOND_POSKEY);
+            return ';';
+
+        case V_ACTION_CHAT:
+            vh_eventstack_add(vh_mappos_to_dirkey(mappos),-1,-1, V_RESPOND_CHARACTER);
+            return META('c');
+
+        case V_ACTION_FIGHT:
+            vh_eventstack_add(vh_mappos_to_dirkey(mappos),-1,-1, V_RESPOND_POSKEY);
+            return 'F';
+
+        case V_ACTION_NAMEMON:
+            /* the naming command offers a menu of things to name; queue it
+             * with the choice already made ('m', a monster), and have the
+             * position it then asks for waiting */
+            vh_eventstack_add(0, mappos.x, mappos.y, V_RESPOND_POSKEY);
+            cmdq_add_ec(CQ_CANNED, docallcmd);
+            cmdq_add_key(CQ_CANNED, 'm');
+            return CMD_REDRAW;
+
+
+        default:
+            break;
+    }
+    return 0;
+}
+
+
+/* select an appropriate cursor for the given location */
+int vh_get_map_cursor(point mappos)
+{
+    if ((mappos.x < 1) || (mappos.x >= V_MAP_WIDTH) ||
+        (mappos.y < 0) || (mappos.y >= V_MAP_HEIGHT))
+        return V_CURSOR_TARGET_INVALID;
+
+    /* whatis: look or teleport */
+    if (vh_whatis_active)
+         return V_CURSOR_TARGET_HELP;
+
+    /* monsters and objects get a red circle */
+    if (vh_map_mon[mappos.y][mappos.x] != V_TILE_NONE &&
+        ((mappos.x != u.ux) || (mappos.y != u.uy)))
+        return V_CURSOR_TARGET_RED;
+
+    if (vh_map_obj[mappos.y][mappos.x] != V_TILE_NONE)  
+        return V_CURSOR_TARGET_RED;
+
+    /* other valid visible locations  */
+    if (vh_map_back[mappos.y][mappos.x] != V_TILE_NONE)  
+    {
+        /* Closed doors get an 'open door' cursor */
+        if ((vh_map_furniture[mappos.y][mappos.x] == V_MISC_VDOOR_WOOD_CLOSED) ||
+            (vh_map_furniture[mappos.y][mappos.x] == V_MISC_HDOOR_WOOD_CLOSED))
+            return V_CURSOR_OPENDOOR;
+
+        /* Stairs and ladders get a 'stairs' cursor */
+        if ((vh_map_furniture[mappos.y][mappos.x] == V_MISC_STAIRS_UP) ||
+            (vh_map_furniture[mappos.y][mappos.x] == V_MISC_STAIRS_DOWN) ||
+            (vh_map_furniture[mappos.y][mappos.x] == V_MISC_LADDER_UP) ||
+            (vh_map_furniture[mappos.y][mappos.x] == V_MISC_LADDER_DOWN))
+            return V_CURSOR_STAIRS;
+
+        /* Fountains get a 'goblet' cursor */
+        if (vh_map_furniture[mappos.y][mappos.x] == V_MISC_FOUNTAIN)
+            return V_CURSOR_GOBLET;
+
+        if (vh_map_back[mappos.y][mappos.x] != V_TILE_WALL_GENERIC)
+            return V_CURSOR_TARGET_GREEN;
+    }
+
+    return V_CURSOR_TARGET_INVALID;
+}
+
+
+
+/*****************************************************************************
+ * 6) misc utility functions
+ *****************************************************************************/
+
+int vh_object_to_tile(int obj_id, int x, int y, struct obj *in_obj)
+{
+    struct obj *obj;
+    int tile;
+    static int lastfigurine = PM_KNIGHT;
+    static int laststatue = PM_KNIGHT;
+
+
+    if (obj_id < 0 || obj_id > NUM_OBJECTS)
+        /* we get *seriously weird* input for hallucinated corpses */
+        obj_id = CORPSE;
+
+
+    /* try to find the actual object corresponding to the given obj_id */
+    if (in_obj)
+        obj = in_obj;
+    else
+    {
+        if (x >= 0)
+            obj = svl.level.objects[x][y];
+        else
+            obj = gi.invent;
+
+        while (obj && !(obj->otyp == obj_id && (x >= 0 || obj->invlet == y)))
+            obj = (x >= 0) ? obj->nexthere : obj->nobj;
+    }
+
+    /* all amulets, potions, etc look the same when the player is blind */
+    if (obj && Blind && !obj->dknown)
+    {
+        switch (obj->oclass)
+        {
+            case AMULET_CLASS: return OBJECT_TO_VTILE(AMULET_OF_ESP);
+            case POTION_CLASS: return OBJECT_TO_VTILE(POT_WATER);
+            case SCROLL_CLASS: return OBJECT_TO_VTILE(SCR_BLANK_PAPER);
+            case WAND_CLASS:   return OBJECT_TO_VTILE(WAN_NOTHING);
+            case SPBOOK_CLASS: return OBJECT_TO_VTILE(SPE_BLANK_PAPER);
+            case RING_CLASS:   return OBJECT_TO_VTILE(RIN_ADORNMENT);
+            case GEM_CLASS:
+                if (objects[obj_id].oc_material == MINERAL)
+                    return OBJECT_TO_VTILE(ROCK);
+                else
+                    return OBJECT_TO_VTILE(glassgems[CLR_BLUE]);
+        }
+    }
+
+
+    /* figurines and statues get different tiles depending on which monster they represent */
+    if (obj_id == STATUE || obj_id == FIGURINE)
+    {
+        if (obj_id == FIGURINE)
+        {
+            tile = lastfigurine;
+            if (obj)
+            {
+                tile = obj->corpsenm;
+                lastfigurine = tile;
+            }
+
+            tile = FIGURINE_TO_VTILE(tile);
+        }
+        else /* obj_id == STATUE */
+        {
+            tile = laststatue;
+            if (obj)
+            {
+                tile = obj->corpsenm;
+                laststatue = tile;
+            }
+
+            tile = STATUE_TO_VTILE(tile);
+        }
+        return tile;
+    }
+
+    /* prevent visual identification of unknown objects */
+    return OBJECT_TO_VTILE(vh_obfuscate_object(obj_id));
+}
+
+
+/* prevent visual identification of unknown objects */
+int vh_obfuscate_object(int obj_id)
+{
+    /* catch known objects */
+    if (objects[obj_id].oc_name_known)
+        return obj_id;
+
+    /* revert objects that could be identified by their tiles to a generic
+     * representation */
+    switch (obj_id)
+    {
+        case SACK:
+        case OILSKIN_SACK:
+        case BAG_OF_TRICKS:
+        case BAG_OF_HOLDING:
+            return SACK;
+
+        case LOADSTONE:
+        case LUCKSTONE:
+        case FLINT:
+        case TOUCHSTONE: 
+#ifdef HEALTHSTONE /* only in SlashEM */
+        case HEALTHSTONE:
+#endif
+#ifdef WHETSTONE /* only in SlashEM */
+        case WHETSTONE:
+#endif
+            return FLINT;
+
+        case OIL_LAMP:
+        case MAGIC_LAMP:
+            return OIL_LAMP;
+
+        case TIN_WHISTLE:
+        case MAGIC_WHISTLE:
+            return TIN_WHISTLE;
+
+        /* all gems initially look like pieces of glass */
+        case DILITHIUM_CRYSTAL:
+        case DIAMOND:
+        case RUBY:
+        case JACINTH:
+        case SAPPHIRE:
+        case BLACK_OPAL:
+        case EMERALD:
+        case TURQUOISE:
+        case CITRINE:
+        case AQUAMARINE:
+        case AMBER:
+        case TOPAZ:
+        case JET:
+        case OPAL:
+        case CHRYSOBERYL:
+        case GARNET:
+        case AMETHYST:
+        case JASPER:
+        case FLUORITE:
+        case OBSIDIAN:
+        case AGATE:
+        case JADE:
+            /* select the glass tile at runtime: gem colors get randomized */
+            switch (objects[obj_id].oc_color)
+            {
+                case CLR_RED:     return glassgems[CLR_RED]; break;
+                case CLR_BLACK:   return glassgems[CLR_BLACK]; break;
+                case CLR_GREEN:   return glassgems[CLR_GREEN]; break;
+                case CLR_BROWN:   return glassgems[CLR_BROWN]; break;
+                case CLR_MAGENTA: return glassgems[CLR_MAGENTA]; break;
+                case CLR_ORANGE:  return glassgems[CLR_ORANGE]; break;
+                case CLR_YELLOW:  return glassgems[CLR_YELLOW]; break;
+                case CLR_WHITE:   return glassgems[CLR_WHITE]; break;
+                case CLR_BLUE:    return glassgems[CLR_BLUE]; break;
+                default:          return glassgems[CLR_BLACK]; break;
+            }
+    }
+    /* the vast majority of objects needs no special treatment */
+    return obj_id;
+}
+
+
+/* returns the tile for a given monster id */
+static int vh_monster_to_tile(int mon_id, int female, coordxy x, coordxy y)
+{
+    if (Invis && u.ux == x && u.uy == y)
+        return V_MISC_PLAYER_INVIS;
+
+#ifdef REINCARNATION
+    if (Is_rogue_level(&u.uz))
+    {
+        /* convert all monster tiles to 3d-letters on the rogue level */
+        switch (mon_id)
+        {
+            case PM_COUATL : case PM_ALEAX : case PM_ANGEL :
+            case PM_KI_RIN : case PM_ARCHON :
+                return V_MISC_ROGUE_LEVEL_A;
+
+            case PM_GIANT_BAT : case PM_RAVEN :
+            case PM_VAMPIRE_BAT : case PM_BAT :
+                return V_MISC_ROGUE_LEVEL_B;
+
+            case PM_PLAINS_CENTAUR : case PM_FOREST_CENTAUR :
+            case PM_MOUNTAIN_CENTAUR :
+                return V_MISC_ROGUE_LEVEL_C;
+
+            case PM_DOG:
+            case PM_BABY_GRAY_DRAGON : case PM_BABY_SILVER_DRAGON :
+            case PM_BABY_RED_DRAGON :
+            case PM_BABY_WHITE_DRAGON : case PM_BABY_ORANGE_DRAGON :
+            case PM_BABY_BLACK_DRAGON : case PM_BABY_BLUE_DRAGON :
+            case PM_BABY_GREEN_DRAGON : case PM_BABY_YELLOW_DRAGON :
+            case PM_GRAY_DRAGON : case PM_SILVER_DRAGON :
+            case PM_RED_DRAGON :
+            case PM_WHITE_DRAGON : case PM_ORANGE_DRAGON :
+            case PM_BLACK_DRAGON : case PM_BLUE_DRAGON :
+            case PM_GREEN_DRAGON : case PM_YELLOW_DRAGON :
+                return V_MISC_ROGUE_LEVEL_D;
+
+            case PM_STALKER : case PM_AIR_ELEMENTAL :
+            case PM_FIRE_ELEMENTAL: case PM_EARTH_ELEMENTAL :
+            case PM_WATER_ELEMENTAL :
+                return V_MISC_ROGUE_LEVEL_E;
+
+            case PM_LICHEN : case PM_BROWN_MOLD :
+            case PM_YELLOW_MOLD : case PM_GREEN_MOLD :
+            case PM_RED_MOLD : case PM_SHRIEKER :
+            case PM_VIOLET_FUNGUS :
+                return V_MISC_ROGUE_LEVEL_F;
+
+            case PM_GNOME : case PM_GNOME_LEADER :
+            case PM_GNOMISH_WIZARD : case PM_GNOME_RULER :
+                return V_MISC_ROGUE_LEVEL_G;
+
+            case PM_GIANT : case PM_STONE_GIANT :
+            case PM_HILL_GIANT : case PM_FIRE_GIANT :
+            case PM_FROST_GIANT : case PM_STORM_GIANT :
+            case PM_ETTIN : case PM_TITAN : case PM_MINOTAUR :
+                return V_MISC_ROGUE_LEVEL_H;
+
+            case 999990 :	//None
+                return V_MISC_ROGUE_LEVEL_I;
+
+            case PM_JABBERWOCK :
+                return V_MISC_ROGUE_LEVEL_J;
+
+            case PM_KEYSTONE_KOP : case PM_KOP_SERGEANT :
+            case PM_KOP_LIEUTENANT : case PM_KOP_KAPTAIN :
+                return V_MISC_ROGUE_LEVEL_K;
+
+            case PM_LICH : case PM_DEMILICH :
+            case PM_MASTER_LICH : case PM_ARCH_LICH :
+                return V_MISC_ROGUE_LEVEL_L;
+
+            case PM_KOBOLD_MUMMY : case PM_GNOME_MUMMY :
+            case PM_ORC_MUMMY : case PM_DWARF_MUMMY :
+            case PM_ELF_MUMMY : case PM_HUMAN_MUMMY :
+            case PM_ETTIN_MUMMY : case PM_GIANT_MUMMY :
+                return V_MISC_ROGUE_LEVEL_M;
+
+            case PM_RED_NAGA_HATCHLING :
+            case PM_BLACK_NAGA_HATCHLING :
+            case PM_GOLDEN_NAGA_HATCHLING :
+            case PM_GUARDIAN_NAGA_HATCHLING :
+            case PM_RED_NAGA : case PM_BLACK_NAGA :
+            case PM_GOLDEN_NAGA : case PM_GUARDIAN_NAGA :
+                return V_MISC_ROGUE_LEVEL_N;
+
+            case PM_OGRE : case PM_OGRE_LEADER :
+            case PM_OGRE_TYRANT :
+                return V_MISC_ROGUE_LEVEL_O;
+
+            case PM_GRAY_OOZE : case PM_BROWN_PUDDING :
+            case PM_BLACK_PUDDING : case PM_GREEN_SLIME :
+                return V_MISC_ROGUE_LEVEL_P;
+
+            case PM_QUANTUM_MECHANIC :
+                return V_MISC_ROGUE_LEVEL_Q;
+
+            case PM_RUST_MONSTER : case PM_DISENCHANTER :
+                return V_MISC_ROGUE_LEVEL_R;
+
+            case PM_GARTER_SNAKE : case PM_SNAKE :
+            case PM_WATER_MOCCASIN : case PM_PIT_VIPER :
+            case PM_PYTHON : case PM_COBRA :
+                return V_MISC_ROGUE_LEVEL_S;
+
+            case PM_TROLL : case PM_ICE_TROLL :
+            case PM_ROCK_TROLL : case PM_WATER_TROLL :
+            case PM_OLOG_HAI :
+                return V_MISC_ROGUE_LEVEL_T;
+
+            case PM_UMBER_HULK :
+                return V_MISC_ROGUE_LEVEL_U;
+
+            case PM_VAMPIRE : case PM_VAMPIRE_LEADER :
+                return V_MISC_ROGUE_LEVEL_V;
+
+            case PM_BARROW_WIGHT : case PM_WRAITH :
+            case PM_NAZGUL :
+                return V_MISC_ROGUE_LEVEL_W;
+
+            case PM_XORN :
+                return V_MISC_ROGUE_LEVEL_X;
+
+            case PM_MONKEY : case PM_APE : case PM_OWLBEAR :
+            case PM_YETI : case PM_CARNIVOROUS_APE :
+            case PM_SASQUATCH :
+                return V_MISC_ROGUE_LEVEL_Y;
+
+            case PM_GHOUL:
+            case PM_KOBOLD_ZOMBIE : case PM_GNOME_ZOMBIE :
+            case PM_ORC_ZOMBIE : case PM_DWARF_ZOMBIE :
+            case PM_ELF_ZOMBIE : case PM_HUMAN_ZOMBIE :
+            case PM_ETTIN_ZOMBIE : case PM_GIANT_ZOMBIE :
+                return V_MISC_ROGUE_LEVEL_Z;
+
+            default:
+            {
+                if ((mon_id >= 0) && (mon_id < NUMMONS))
+                    return MONSTER_TO_VTILE(mon_id);
+                else
+                    return V_TILE_NONE;
+            }
+        }
+    }
+#endif
+    /* aleaxes are angelic doppelgangers and always look like the player */
+    if (mon_id == PM_ALEAX && u.umonnum != PM_ALEAX)
+        return vh_monster_to_tile(u.umonnum, flags.female, x, y);
+
+    /* we have different tiles for priests depending on their alignment */
+    if (mon_id == PM_ALIGNED_CLERIC)
+    {
+        register struct monst *mtmp = m_at(x, y);
+
+        /* what is drawn may be a memory or a mimic, not a priest standing there */
+        if (!mtmp || !mtmp->ispriest || !has_epri(mtmp))
+            return V_MISC_UNALIGNED_PRIEST;
+
+        switch (EPRI(mtmp)->shralign)
+        {
+            case A_LAWFUL:  return V_MISC_LAWFUL_PRIEST;
+            case A_CHAOTIC: return V_MISC_CHAOTIC_PRIEST;
+            case A_NEUTRAL: return V_MISC_NEUTRAL_PRIEST;
+            default:        return V_MISC_UNALIGNED_PRIEST;
+        }
+    }
+
+    /* one monster stands for both sexes of these; the female has her own tile */
+    if (female)
+    {
+        switch (mon_id)
+        {
+            case PM_CAVE_DWELLER:  return V_MISC_CAVEWOMAN;
+            case PM_CLERIC:        return V_MISC_PRIESTESS;
+            case PM_AMOROUS_DEMON: return V_MISC_SUCCUBUS;
+        }
+    }
+
+    if ((mon_id >= 0) && (mon_id < NUMMONS))
+        return MONSTER_TO_VTILE(mon_id);
+
+    return V_TILE_NONE;
+}
+
+
+/* converts a mappos adjacent to the player to the dirkey pointing in that direction */
+static char vh_mappos_to_dirkey(point mappos)
+{
+    const char chartable[3][3] = {{'7', '8', '9'},
+                                  {'4', '.', '6'}, 
+                                  {'1', '2', '3'}};
+    int dx = mappos.x - u.ux;
+    int dy = mappos.y - u.uy;
+
+    if (dx < -1 || dx > 1 || dy < -1 || dy > 1)
+        return 0;
+
+    return vh_numpad_to_hjkl(chartable[dy+1][dx+1], 0);
+}
+
+
+/* certain tile ids need to be acessed via arrays; these are built here */
+static void vh_build_tilemap(void)
+{
+    int i;
+    vh_tilemap_engulf = malloc(NUMMONS*sizeof(int));
+
+    /* build engulf tile array */
+    for (i = 0; i < NUMMONS; i++)
+        vh_tilemap_engulf[i] = V_TILE_NONE;
+
+    vh_tilemap_engulf[PM_OCHRE_JELLY]   = V_MISC_ENGULF_OCHRE_JELLY;
+    vh_tilemap_engulf[PM_LURKER_ABOVE]  = V_MISC_ENGULF_LURKER_ABOVE;
+    vh_tilemap_engulf[PM_TRAPPER]       = V_MISC_ENGULF_TRAPPER;
+    vh_tilemap_engulf[PM_PURPLE_WORM]   = V_MISC_ENGULF_PURPLE_WORM;
+    vh_tilemap_engulf[PM_DUST_VORTEX]   = V_MISC_ENGULF_DUST_VORTEX;
+    vh_tilemap_engulf[PM_ICE_VORTEX]    = V_MISC_ENGULF_ICE_VORTEX;
+    vh_tilemap_engulf[PM_ENERGY_VORTEX] = V_MISC_ENGULF_ENERGY_VORTEX;
+    vh_tilemap_engulf[PM_STEAM_VORTEX]  = V_MISC_ENGULF_STEAM_VORTEX;
+    vh_tilemap_engulf[PM_FIRE_VORTEX]   = V_MISC_ENGULF_FIRE_VORTEX;
+    vh_tilemap_engulf[PM_FOG_CLOUD]     = V_MISC_ENGULF_FOG_CLOUD;
+    vh_tilemap_engulf[PM_AIR_ELEMENTAL] = V_MISC_ENGULF_AIR_ELEMENTAL;
+    vh_tilemap_engulf[PM_JUIBLEX]      = V_MISC_ENGULF_JUIBLEX;
+
+    /* build "special tile" array: these are the tiles for dungeon glyphs */
+
+}

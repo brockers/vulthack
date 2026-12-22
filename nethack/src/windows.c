@@ -45,9 +45,9 @@ extern struct window_procs mswin_procs;
 #ifdef SHIM_GRAPHICS
 extern struct window_procs shim_procs;
 #endif
-#ifdef VULTURES_GRAPHICS
-extern struct window_procs vultures_procs;
-extern void win_vultures_init(int);
+#ifdef VULTHACK_GRAPHICS
+extern struct window_procs vh_procs;
+extern void win_vh_init(int);
 #endif
 #ifdef WINCHAIN
 extern struct window_procs chainin_procs;
@@ -136,8 +136,8 @@ static struct win_choices {
 #ifdef SHIM_GRAPHICS
     { &shim_procs, 0 CHAINR(0) },
 #endif
-#ifdef VULTURES_GRAPHICS
-    { &vultures_procs, win_vultures_init CHAINR(0) },
+#ifdef VULTHACK_GRAPHICS
+    { &vh_procs, win_vh_init CHAINR(0) },
 #endif
 #ifdef WINCHAIN
     { &chainin_procs, chainin_procs_init, chainin_procs_chain },

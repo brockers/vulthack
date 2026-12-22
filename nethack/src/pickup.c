@@ -1217,22 +1217,22 @@ query_objlist(const char *qstr,        /* query string */
     return n;
 }
 
-#ifdef VULTURES_GRAPHICS
-extern const char *vultures_category_menu_label(int);
-extern char *vultures_menu_text(char *, size_t, const char *, const char *);
+#ifdef VULTHACK_GRAPHICS
+extern const char *vh_category_menu_label(int);
+extern char *vh_menu_text(char *, size_t, const char *, const char *);
 #endif
 
-/* the text of an entry in query_category()'s menu: Vulture has shorter
+/* the text of an entry in query_category()'s menu: Vulthack has shorter
    ones for some, and shows txt only while the menu's "?" is on */
 staticfn const char *
 query_category_txt(int key, const char *txt)
 {
-#ifdef VULTURES_GRAPHICS
+#ifdef VULTHACK_GRAPHICS
     static char buf[BUFSZ];
 
-    if (WINDOWPORT(vultures))
-        return vultures_menu_text(buf, sizeof buf,
-                                  vultures_category_menu_label(key), txt);
+    if (WINDOWPORT(vulthack))
+        return vh_menu_text(buf, sizeof buf,
+                                  vh_category_menu_label(key), txt);
 #else
     nhUse(key);
 #endif
@@ -1338,9 +1338,9 @@ query_category(
 
     show_a = ((qflags & ALL_TYPES) != 0 && ccount > 1);
 
-#ifdef VULTURES_GRAPHICS
-    /* Vulture has 'A' at the bottom instead, see below */
-    footer_A = (qflags & CHOOSE_ALL) != 0 && WINDOWPORT(vultures);
+#ifdef VULTHACK_GRAPHICS
+    /* Vulthack has 'A' at the bottom instead, see below */
+    footer_A = (qflags & CHOOSE_ALL) != 0 && WINDOWPORT(vulthack);
 #endif
     if (footer_A) {
         verify_All = (how == PICK_ANY) && ParanoidAutoAll;
@@ -1477,10 +1477,10 @@ query_category(
         add_menu(win, &nul_glyphinfo, &any, invlet, 0, ATR_NONE, clr,
                  tmpbuf, MENU_ITEMFLAGS_SKIPINVERT);
     }
-#ifdef VULTURES_GRAPHICS
+#ifdef VULTHACK_GRAPHICS
     if (footer_A) {
         /* 'A' is not one more type of object: it says what to do with the
-           types that get picked.  Vulture shows it centred below them. */
+           types that get picked.  Vulthack shows it centred below them. */
         add_menu_str(win, "");
         any = cg.zeroany;
         any.a_int = 'A';
@@ -1489,7 +1489,7 @@ query_category(
                      ? "Auto-select every relevant item"
                      : "Auto-select every relevant item (ignored unless"
                        " some other choices are also picked)"),
-                 MENU_ITEMFLAGS_SKIPINVERT | MENU_ITEMFLAGS_VULTURES_FOOTER);
+                 MENU_ITEMFLAGS_SKIPINVERT | MENU_ITEMFLAGS_VULTHACK_FOOTER);
     }
 #endif
     end_menu(win, qstr);
@@ -1497,7 +1497,7 @@ query_category(
     if (n > 0) {
         assert(*pick_list != NULL);
     }
-#ifdef VULTURES_GRAPHICS
+#ifdef VULTHACK_GRAPHICS
     if (n > 1 && footer_A) {
         /* callers count on 'A' coming first among the picks, as it does
            when it is the first entry of the menu: menu_drop() takes an
@@ -3458,22 +3458,22 @@ menu_loot(int retry, boolean put_in)
     return n_looted ? ECMD_TIME : ECMD_OK;
 }
 
-#ifdef VULTURES_GRAPHICS
-extern const char *vultures_loot_menu_label(int);
+#ifdef VULTHACK_GRAPHICS
+extern const char *vh_loot_menu_label(int);
 #endif
 
-/* the text of a choice in in_or_out_menu(): Vulture shows a single word for
+/* the text of a choice in in_or_out_menu(): Vulthack shows a single word for
    each, the one that explain_container_prompt() knows it by, and the
    phrase only while the menu's "?" is on */
 staticfn const char *
 in_or_out_txt(char lootchar, const char *txt)
 {
-#ifdef VULTURES_GRAPHICS
+#ifdef VULTHACK_GRAPHICS
     static char buf[BUFSZ];
 
-    if (WINDOWPORT(vultures))
-        return vultures_menu_text(buf, sizeof buf,
-                                  vultures_loot_menu_label(lootchar), txt);
+    if (WINDOWPORT(vulthack))
+        return vh_menu_text(buf, sizeof buf,
+                                  vh_loot_menu_label(lootchar), txt);
 #else
     nhUse(lootchar);
 #endif

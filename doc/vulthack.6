@@ -2,7 +2,7 @@
 .SH NAME
 vulthack \- NetHack with an isometric graphical interface
 .SH SYNOPSIS
-.B vultureseye
+.B vulthack
 [
 .I nethack options
 ]
@@ -12,19 +12,16 @@ is the game NetHack 5.0 with a mouse-driven, isometric graphical
 interface, sound and music.
 The game itself is unchanged: everything in the NetHack Guidebook applies.
 .PP
-The command is still called
-.BR vultureseye ,
-after the project Vulthack is based on.
 It takes the same options as
 .BR nethack ;
 see
 .BR vulthack-nethack (6).
 For example,
-.B vultureseye \-u Name
+.B vulthack \-u Name
 starts or resumes the game of the character
 .IR Name ,
 and
-.B vultureseye \-D
+.B vulthack \-D
 starts in the debugging ("wizard") mode, for the users that the file
 .I sysconf
 allows.
@@ -40,21 +37,26 @@ the hero the way it points on the screen.
 "Disable key rotation" in the interface options turns that off.
 .SH FILES
 .TP
-.I ~/.vultures/vultures.conf
+.I ~/.config/vulthack/vulthack.conf
 A player's interface options: window size, full screen, sound, macros.
 The interface options menu in the game writes this file.
+If
+.B XDG_CONFIG_HOME
+is set, the file is in
+.I $XDG_CONFIG_HOME/vulthack
+instead.
 .TP
 .I ~/.nethackrc
 A player's NetHack options.
 .TP
-.I /usr/games/vultureseye
+.I /usr/games/vulthack
 The game's data: tiles, graphics, sounds, music, and
 .IR sysconf .
 .TP
-.I /var/games/vultureseye
+.I /var/games/vulthack
 Saved games, bones files and the score list.
 .TP
-.I /var/log/vultures/vultures_log.txt
+.I /var/log/vulthack/vulthack_log.txt
 The interface's log.
 .SH HISTORY
 Vulthack is based on
@@ -67,4 +69,4 @@ either.
 Saved games from Vulture's Eye cannot be loaded.
 .SH SEE ALSO
 .BR vulthack-nethack (6),
-.BR vultureseye-recover (6)
+.BR vulthack-recover (6)

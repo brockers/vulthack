@@ -1,0 +1,37 @@
+# The window is resized while the title screen is up, before the interface
+# has any windows.  This crashed once.
+#
+# It is made larger as well as smaller.  The system's SDL library
+# (sdl12-compat up to 1.2.76) keeps a texture of the first size, and drawing
+# a larger screen into it crashed the game.  With that library the
+# window is not resizable; resized all the same, as here, the game keeps
+# its screen size and the picture is scaled.  See vh_window_resizable.
+start
+sleep 3
+resize 1000 700
+sleep 1
+shot title-larger
+resize 800 600
+sleep 1
+shot title
+begin
+shot game
+
+# and again with the game's windows there
+resize 1100 780
+sleep 1
+shot larger
+key i
+sleep 1
+key Escape
+resize 700 560
+sleep 1
+shot smaller
+key i
+sleep 1
+key Escape
+key S
+sleep 1
+key y
+exit 0
+saved

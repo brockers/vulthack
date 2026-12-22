@@ -139,8 +139,8 @@ static struct win_information window_opts[] = {
 #ifdef MSWIN_GRAPHICS /* win32 */
     { "mswin", "Windows GUI", TRUE },
 #endif
-#ifdef VULTURES_GRAPHICS
-    { "vultures", "Vulture isometric graphics", TRUE },
+#ifdef VULTHACK_GRAPHICS
+    { "vulthack", "Vulthack isometric graphics", TRUE },
 #endif
 #ifdef SHIM_GRAPHICS
     { "shim", "NetHack Library Windowing Shim", TRUE },

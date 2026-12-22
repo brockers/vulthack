@@ -737,8 +737,8 @@ doextlist(void)
 
 DISABLE_WARNING_FORMAT_NONLITERAL
 
-#ifdef VULTURES_GRAPHICS
-extern char *vultures_extcmd_menu_text(char *, size_t, const char *);
+#ifdef VULTHACK_GRAPHICS
+extern char *vh_extcmd_menu_text(char *, size_t, const char *);
 #endif
 
 /*
@@ -827,9 +827,9 @@ extcmd_via_menu(void)
                         >= min(sizeof prompt, COLNO - 6)))) {
                 if (acount) {
                     /* flush extended cmds for that letter already in buf */
-#ifdef VULTURES_GRAPHICS
-                    if (WINDOWPORT(vultures))
-                        vultures_extcmd_menu_text(buf, sizeof buf, prompt);
+#ifdef VULTHACK_GRAPHICS
+                    if (WINDOWPORT(vulthack))
+                        vh_extcmd_menu_text(buf, sizeof buf, prompt);
                     else
 #endif
                     Sprintf(buf, fmtstr, prompt);
@@ -856,11 +856,11 @@ extcmd_via_menu(void)
         }
         if (acount) {
             /* flush buf */
-#ifdef VULTURES_GRAPHICS
-            /* Vulture shows a command's name, and what it does only while
+#ifdef VULTHACK_GRAPHICS
+            /* Vulthack shows a command's name, and what it does only while
                the menu's "?" button is on */
-            if (WINDOWPORT(vultures))
-                vultures_extcmd_menu_text(buf, sizeof buf, prompt);
+            if (WINDOWPORT(vulthack))
+                vh_extcmd_menu_text(buf, sizeof buf, prompt);
             else
 #endif
             Sprintf(buf, fmtstr, prompt);
@@ -5359,7 +5359,7 @@ dotravel(void)
 }
 
 /* #retravel, travel to iflags.travelcc, which must be set;
-   not static: the Vulture interface queues it for a click on the map */
+   not static: the Vulthack interface queues it for a click on the map */
 int
 dotravel_target(void)
 {

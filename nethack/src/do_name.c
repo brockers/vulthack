@@ -495,23 +495,23 @@ call_ok(struct obj *obj)
     return GETOBJ_SUGGEST;
 }
 
-#ifdef VULTURES_GRAPHICS
-extern const char *vultures_name_menu_label(int);
-extern char *vultures_menu_text(char *, size_t, const char *, const char *);
+#ifdef VULTHACK_GRAPHICS
+extern const char *vh_name_menu_label(int);
+extern char *vh_menu_text(char *, size_t, const char *, const char *);
 #endif
 
-/* add a choice to the #name menu.  Vulture shows one word for each choice
+/* add a choice to the #name menu.  Vulthack shows one word for each choice
    and the whole phrase only while the menu's "?" is on */
 staticfn void
 docallcmd_addmenu(winid win, char ch, char let, char gacc, const char *txt)
 {
     anything any;
-#ifdef VULTURES_GRAPHICS
+#ifdef VULTHACK_GRAPHICS
     char buf[BUFSZ];
 
-    if (WINDOWPORT(vultures))
-        txt = vultures_menu_text(buf, sizeof buf,
-                                 vultures_name_menu_label(ch), txt);
+    if (WINDOWPORT(vulthack))
+        txt = vh_menu_text(buf, sizeof buf,
+                                 vh_name_menu_label(ch), txt);
 #endif
     any = cg.zeroany;
     any.a_char = ch;

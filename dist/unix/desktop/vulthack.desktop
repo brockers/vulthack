@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Vulthack
+GenericName=NetHack
+Comment=NetHack with an isometric graphical interface, based on Vulture's Eye
+Exec=vulthack
+Icon=vulthack
+Terminal=false
+Type=Application
+Categories=Game;RolePlaying;
