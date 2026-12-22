@@ -25,8 +25,11 @@ SANITIZE := $(shell echo 'int main(void){return 0;}' | \
 ALL_CFLAGS = $(CFLAGS) $(WARNINGS) $(SANITIZE) -Istubs -I$(SRCDIR)
 
 # one test program for each file under test
-TESTS = optparse wintree util
+TESTS = optparse wintree util evlogic
 PROGRAMS = $(addprefix $(BUILD)/test_,$(TESTS))
+
+# the other files under test that one of them needs
+EXTRA_evlogic = $(SRCDIR)/vh_wintree.c $(SRCDIR)/vh_util.c
 
 .PHONY: check clean
 
@@ -38,9 +41,10 @@ check: $(PROGRAMS)
 	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
 	echo "all unit tests passed$(if $(SANITIZE),, (without sanitizers))"
 
-$(BUILD)/test_%: test_%.c $(SRCDIR)/vh_%.c vtest.h stubs/SDL3/SDL.h $(wildcard $(SRCDIR)/*.h)
+.SECONDEXPANSION:
+$(BUILD)/test_%: test_%.c $(SRCDIR)/vh_%.c $$(EXTRA_$$*) vtest.h stubs/SDL3/SDL.h $(wildcard $(SRCDIR)/*.h)
 	@mkdir -p $(BUILD)
-	$(CC) $(ALL_CFLAGS) -o $@ test_$*.c $(SRCDIR)/vh_$*.c
+	$(CC) $(ALL_CFLAGS) -o $@ test_$*.c $(SRCDIR)/vh_$*.c $(EXTRA_$*)
 
 clean:
 	rm -rf $(BUILD)

@@ -21,16 +21,17 @@ old one, and nothing is read from the old places.
 
 `make test` runs unit tests for the parts of the interface that are plain
 logic.  They live in `vulthack/tests/` and need only a C compiler.  So far
-they cover three files that were split off for the purpose and that use
+they cover four files that were split off for the purpose and that use
 neither SDL nor the game:
 
 | File | What it holds |
 |---|---|
-| `vh_optparse.c` | option defaults, reading `vulthack.conf`, range checks |
+| `vh_optparse.c` | option defaults, reading `vulthack.conf` and `vulthack_sounds.conf`, range checks |
 | `vh_wintree.c` | window ids, the window tree, the window under a point, the event stack |
-| `vh_util.c` | map square to pixel and back, rectangle overlap, menu letters |
+| `vh_util.c` | map square to pixel and back, rectangle overlap, menu letters and columns, keys, the mouse wheel |
+| `vh_evlogic.c` | what a key or a click means to the main screen, the dialogs, the menus and the lists of items |
 
-That is about 600 of the interface's 13,900 lines.  The two steps below
+That is about 2,500 of the interface's 15,500 lines.  The two steps below
 would bring the logic that matters most under test.
 
 ### Step 2: separate deciding from drawing in the map code
@@ -47,10 +48,12 @@ returns the decision as data and another draws it.
   square into rectangles.
 - Do the same for `vh_draw_level` and `vh_draw_minimap`, which
   recompute wall and floor-edge choices while they draw.
-- Event handlers in `vh_win_event.c` (about 1,800 lines) now take the
-  interface's own `vh_input` (`vh_input.h`) and no SDL event, so what a
-  click or a key does can be tested without SDL once the handlers' other
-  dependencies (drawing, the game) are separated out.
+- The event handlers are done: they are in `vh_ev_main.c`,
+  `vh_ev_dialog.c`, `vh_ev_menu.c` and `vh_ev_objwin.c`, and ask
+  `vh_evlogic.c` what a key or a click means.  What is left in them is
+  doing it: drawing, opening windows, queueing commands for the game.
+  Clicks on the map still go through `vh_get_map_action` and
+  `vh_perform_map_action` in `vh_map.c`, which need the game (step 3).
 - Menu and dialog layout calls SDL_ttf for text widths.  Pass the measuring
   function in, so that a test can supply fixed widths.
 - The state these functions share is in file-level globals (the map layer
@@ -87,11 +90,32 @@ game linked in.
 - These tests need the build container (SDL headers, bison, flex), unlike
   `make test`, so give them their own target.
 
+### Unbounded string calls and unchecked allocations
+
+About 60 calls of `sprintf`, `strcpy` and `strcat` write into buffers
+without saying how large they are, and of about 95 calls of `malloc` and
+`realloc` one checks for NULL.  The overflow in the sound configuration
+(fixed in December 2026) was of this kind.
+
+- Replace `sprintf` with `snprintf`, and `strcpy`/`strcat` with copies
+  that know the size of the destination, one file at a time.  Start with
+  what handles text the player controls: `vh_opt.c` (19 calls: option
+  values, macros, the interface options menu) and `vh_win.c` (22: menu
+  and status texts that come from the game, which include names the
+  player gave to things).  Then `vh_main.c` and `vh_gen.c` (5 each: file
+  names built from `$HOME` and the like), and the rest (11 in six files).
+- `vh_get_input` writes into a buffer of the caller's whose size it is
+  not told; the text field keeps to 256, and callers pass 256 or 512.
+  Give it a size argument.
+- Have one allocator that ends the game with a message when there is no
+  memory (`vh_oom` is there for it and has one caller), and use it in
+  place of the bare `malloc` calls.
+
 ### Smaller things left over from step 1
 
-- `vh_read_sound_config` in `vh_opt.c` is plain parsing, but it
-  fills a table that `vh_sound.c` owns.  Move the table's definition
-  next to the parser and it can join `vh_optparse.c`.
+- `vh_read_sound_config` in `vh_opt.c` still fills the table that
+  `vh_sound.c` owns; taking a line apart is in `vh_optparse.c` now and
+  tested.
 - `vh_write_userconfig` could be tested by writing a file and reading
   it back, once it takes the directory as an argument.
 - The message-history ring in `vh_win.c` (`vh_messages_add`,

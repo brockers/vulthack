@@ -240,6 +240,19 @@ struct window * vh_get_window_from_point(struct window * topwin, point mouse)
 }
 
 
+/* the child of a window that has this key ("accelerator"), or NULL */
+struct window * vh_accel_to_win(struct window * parent, char accel)
+{
+    struct window * child;
+
+    for (child = parent->first_child; child; child = child->sib_next)
+        if (child->accelerator == accel)
+            return child;
+
+    return NULL;
+}
+
+
 /******************************
  * the event stack
  ******************************/

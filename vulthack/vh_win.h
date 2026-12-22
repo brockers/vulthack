@@ -207,7 +207,6 @@ extern int vh_event_dispatcher_nonblocking(void * result, struct window * topwin
 /* misc functions */
 extern int vh_need_recenter(int map_x, int map_y);
 extern void vh_parse_statusline(struct window * statuswin, const char * str);
-extern struct window * vh_accel_to_win(struct window * parent, char accel);
 extern void vh_win_resize(int width, int height);
 extern void vh_show_mainmenu(void);
 

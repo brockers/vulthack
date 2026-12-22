@@ -2651,23 +2651,6 @@ void vh_messages_view(void)
 
 
 
-/* find the window that has the accelerator "accel" */
-struct window * vh_accel_to_win(struct window * parent, char accel)
-{
-    struct window * child = parent->first_child;
-
-    while (child)
-    {
-        if (child->accelerator == accel)
-            return child;
-
-        child = child->sib_next;
-    }
-
-    return NULL;
-}
-
-
 /* resize the vulthack application window to the given width and height */
 void vh_win_resize(int width, int height)
 {

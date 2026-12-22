@@ -29,6 +29,7 @@ extern int vh_wintree_count(void);
 extern struct window * vh_get_window(int winid);
 extern struct window * vh_walk_winlist(struct window * win, int * descend);
 extern struct window * vh_get_window_from_point(struct window * topwin, point mouse);
+extern struct window * vh_accel_to_win(struct window * parent, char accel);
 
 /* the event stack */
 extern void vh_eventstack_add(int num, int x, int y, int rtype);
