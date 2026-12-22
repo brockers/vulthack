@@ -25,7 +25,7 @@ SANITIZE := $(shell echo 'int main(void){return 0;}' | \
 ALL_CFLAGS = $(CFLAGS) $(WARNINGS) $(SANITIZE) -Istubs -I$(SRCDIR)
 
 # one test program for each file under test
-TESTS = optparse wintree util evlogic
+TESTS = optparse wintree util evlogic maplogic
 PROGRAMS = $(addprefix $(BUILD)/test_,$(TESTS))
 
 # the other files under test that one of them needs

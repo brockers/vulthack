@@ -32,7 +32,7 @@
 #define V_COLOR_MINI_YOU      CLR32_WHITE
 
 
-#define VH_CLIPMARGIN 200
+/* VH_CLIPMARGIN is in vh_maplogic.h */
 
 enum actions {
     V_ACTION_NONE,

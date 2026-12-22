@@ -77,7 +77,7 @@ ifdef WANT_WIN_VULTHACK
 # Vulthack: sources of the interface, and the SDL 3 libraries it uses
 VHDIR = ../win/vulthack
 VHNAMES = ev_dialog ev_main ev_menu ev_objwin evlogic \
-	gen gfl gra init main map mou opt optparse \
+	gen gfl gra init main map maplogic mou opt optparse \
 	sdl sound tile tileconfig txt util win wintree \
 	tileconfig.parser tileconfig.lexer
 VHOBJ = $(addprefix $(TARGETPFX)vh_,$(addsuffix .o,$(VHNAMES)))

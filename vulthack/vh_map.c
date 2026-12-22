@@ -4,6 +4,7 @@
 
 #include "vh_win.h"
 #include "vh_map.h"
+#include "vh_maplogic.h"
 #include "vh_gfl.h"
 #include "vh_tile.h"
 #include "vh_tileconfig.h"
@@ -911,69 +912,64 @@ void vh_add_to_clipregion(int tl_x, int tl_y, int br_x, int br_y)
 }
 
 
+/* where a tile is drawn relative to its square, for vh_square_dirty_rect */
+static vh_tile_box vh_tile_to_box(int tile_id)
+{
+    vh_tile_box box = { 0, 0, 0, 0, 0 };
+    vh_tile *tile = vh_get_tile(tile_id);
+
+    if (tile)
+    {
+        box.present = 1;
+        box.xmod = tile->xmod;
+        box.ymod = tile->ymod;
+        box.w = tile->graphic->w;
+        box.h = tile->graphic->h;
+    }
+
+    return box;
+}
+
+
+/* put a tile into one layer of a square and note what has to be redrawn;
+ * which part of the screen that is, is worked out in vh_maplogic.c */
 static void vh_set_map_data(int ** data_array, int x, int y, int newval, int force)
 {
-    int pixel_x, pixel_y;
-    int tl_x = 0, tl_y = 0, br_x = 0, br_y = 0;
+    int pixel_x, pixel_y, oldval;
+    int layer = VH_LAYER_OTHER;
+    int tl_x, tl_y, br_x, br_y;
     struct window * map = vh_get_window(0);
-    vh_tile *oldtile, *newtile;
+    vh_tile_box oldbox = { 0, 0, 0, 0, 0 }, newbox = { 0, 0, 0, 0, 0 };
 
-    if (data_array[y][x] != newval || force)
+    if (data_array[y][x] == newval && !force)
+        return;
+
+    oldval = data_array[y][x];
+    data_array[y][x] = newval;
+
+    pixel_x = (map->w / 2) + V_MAP_XMOD*(x - y + vh_view_y - vh_view_x);
+    pixel_y = (map->h / 2) + V_MAP_YMOD*(x + y - vh_view_y - vh_view_x);
+
+    if (data_array == vh_map_back)
+        layer = VH_LAYER_BACK;
+    else if (data_array == vh_map_mon)
+        layer = VH_LAYER_MON;
+
+    /* asked first without the tiles, so that none are loaded for squares
+     * that are off the screen */
+    if (!vh_square_dirty_rect(layer, pixel_x, pixel_y, vh_screen->w, vh_screen->h,
+                              NULL, NULL, &tl_x, &tl_y, &br_x, &br_y))
+        return;
+
+    if (layer != VH_LAYER_BACK)
     {
-        data_array[y][x] = newval;
-
-        pixel_x = (map->w / 2) + V_MAP_XMOD*(x - y + vh_view_y - vh_view_x);
-        pixel_y = (map->h / 2) + V_MAP_YMOD*(x + y - vh_view_y - vh_view_x);
-
-        if (pixel_x < -VH_CLIPMARGIN ||
-            pixel_y < -VH_CLIPMARGIN ||
-            pixel_x > vh_screen->w + VH_CLIPMARGIN ||
-            pixel_y > vh_screen->h + VH_CLIPMARGIN)
-            return;
-
-        oldtile = vh_get_tile(data_array[y][x]);
-        newtile = vh_get_tile(newval);
-
-        if (data_array != vh_map_back)
-        {
-            if (oldtile)
-            {
-                tl_x = oldtile->xmod;
-                tl_y = oldtile->ymod;
-
-                br_x = oldtile->xmod + oldtile->graphic->w;
-                br_y = oldtile->ymod + oldtile->graphic->h;
-            }
-
-            if (newtile)
-            {
-                tl_x = min(newtile->xmod, tl_x);
-                tl_y = min(newtile->ymod, tl_y);
-
-                br_x = max(br_x, newtile->xmod + newtile->graphic->w);
-                br_y = max(br_y, newtile->ymod + newtile->graphic->h);
-            }
-
-            tl_x += pixel_x;
-            tl_y += pixel_y;
-            br_x += pixel_x;
-            br_y += pixel_y;
-
-            if (data_array == vh_map_mon)
-                /* allow for the heart icon on pets */
-                tl_y -= 10;
-        }
-        else
-        {
-            /* floor tiles tend to be placeholders until we reach draw_level, so we do this manually */
-            tl_x = pixel_x - 56;
-            tl_y = pixel_y - 100; /* 100 pixels accounts for possible walls, too */
-            br_x = pixel_x + 56;
-            br_y = pixel_y + 22;
-        }
-
-        vh_add_to_clipregion(tl_x, tl_y, br_x, br_y);
+        oldbox = vh_tile_to_box(oldval);
+        newbox = vh_tile_to_box(newval);
+        vh_square_dirty_rect(layer, pixel_x, pixel_y, vh_screen->w, vh_screen->h,
+                             &oldbox, &newbox, &tl_x, &tl_y, &br_x, &br_y);
     }
+
+    vh_add_to_clipregion(tl_x, tl_y, br_x, br_y);
 }
 
 
@@ -1008,12 +1004,151 @@ void vh_print_glyph(winid window, coordxy x, coordxy y,
 }
 
 
-static void vh_print_glyph_internal(winid window, coordxy x, coordxy y, int glyph)
+/* the tiles that vh_square_decide names itself */
+static const vh_square_tiles vh_square_named_tiles = {
+    .none = V_TILE_NONE,
+    .unmapped = V_MISC_UNMAPPED_AREA,
+    .floor_unseen = V_MISC_FLOOR_NOT_VISIBLE,
+    .room_floor = V_TILE_FLOOR_COBBLESTONE,
+    .corridor_floor = V_TILE_FLOOR_ROUGH,
+    .cloud = V_MISC_STINKING_CLOUD,
+    .hero_unseen = V_MISC_PLAYER_INVIS,
+    .invisible_mon = V_MISC_INVISIBLE_MONSTER,
+    .bridge_west = V_MISC_HODBRIDGE,
+    .bridge_north = V_MISC_VODBRIDGE
+};
+
+
+/* what kind of thing a glyph is a picture of */
+static int vh_glyph_kind(int glyph)
+{
+    if (glyph_is_cmap_zap(glyph))  return VH_GLYPH_ZAP;
+    if (glyph_is_explosion(glyph)) return VH_GLYPH_EXPLOSION;
+    if (glyph_is_monster(glyph))   return VH_GLYPH_MONSTER;
+    if (glyph_is_invisible(glyph)) return VH_GLYPH_INVISIBLE;
+    if (glyph_is_warning(glyph))   return VH_GLYPH_WARNING;
+    if (glyph_is_object(glyph))    return VH_GLYPH_OBJECT;
+    if (glyph_is_trap(glyph))      return VH_GLYPH_TRAP;
+    return VH_GLYPH_OTHER;
+}
+
+
+/* the dungeon symbols that vh_square_decide treats alike */
+static int vh_cmap_class(int cmap)
+{
+    if (cmap >= MAXPCHARS)                         return VH_CMAP_NONE;
+    if (cmap == S_stone)                           return VH_CMAP_STONE;
+    if (cmap >= S_upstair && cmap <= S_fountain)   return VH_CMAP_ROOM_FEATURE;
+    if (cmap >= S_ndoor && cmap <= S_tree)         return VH_CMAP_DOORWAY;
+    if (cmap >= S_digbeam && cmap <= S_ss4)        return VH_CMAP_EFFECT;
+    if (cmap == S_poisoncloud)                     return VH_CMAP_POISONCLOUD;
+    if (cmap == S_cloud)                           return VH_CMAP_CLOUD;
+    return VH_CMAP_OTHER;
+}
+
+
+/* Ask the game everything vh_square_decide wants to know about a square
+ * that is shown with this glyph.  Nothing is decided here. */
+static void vh_square_ask(coordxy x, coordxy y, int glyph, vh_square_facts *f)
 {
     struct obj  *obj;
     struct trap *trap;
-    int memglyph;
     int cmap = vh_glyph_to_cmap(glyph);
+    int back_glyph = back_to_glyph(x, y);
+    int typ = levl[x][y].typ;
+
+    memset(f, 0, sizeof *f);
+
+    f->visible = cansee(x, y) != 0;
+    f->kind = vh_glyph_kind(glyph);
+    f->cmap_class = vh_cmap_class(cmap);
+    f->has_cmap = (cmap < MAXPCHARS);
+    f->cmap_tile = vh_tilemap_misc[cmap];
+    f->back_tile = vh_tilemap_misc[vh_glyph_to_cmap(back_glyph)];
+    f->glyph_is_back = (back_glyph == glyph);
+
+    f->explosion_tile = V_TILE_NONE;
+    if (f->kind == VH_GLYPH_EXPLOSION)
+        f->explosion_tile = EXPTILEOFFSET + (glyph - GLYPH_EXPLODE_OFF);
+
+    /* if the player is invisible and can't see himself, nethack does not
+     * print a glyph for him */
+    f->hero_unseen = (f->visible && x == u.ux && y == u.uy && !canseeself());
+
+    /* the special attributes are needed to highlight the pet */
+    f->mon_tile = V_TILE_NONE;
+    if (!f->hero_unseen &&
+        (f->kind == VH_GLYPH_MONSTER || f->kind == VH_GLYPH_INVISIBLE ||
+         f->kind == VH_GLYPH_WARNING))
+    {
+        f->attr = vh_glyph_attributes(glyph, x, y);
+
+        if (f->kind == VH_GLYPH_MONSTER)
+            f->mon_tile = vh_monster_to_tile(glyph_to_mon(glyph),
+                                             (f->attr & MG_FEMALE) != 0, x, y);
+        else if (f->kind == VH_GLYPH_WARNING)
+            f->mon_tile = V_MISC_WARNLEV_1 + glyph_to_warning(glyph);
+    }
+
+    /* visible objects that are not covered by lava.
+     * glyph_to_obj(obj_to_glyph(foo)) looks like nonsense, but is actually
+     * an elegant way of handling hallucination, especially the complicated
+     * matter of hallucinated corpses... */
+    f->floor_obj_tile = f->glyph_obj_tile = V_TILE_NONE;
+    if (f->visible && (obj = vobj_at(x, y)) && !covers_objects(x, y))
+        f->floor_obj_tile = vh_object_to_tile(
+            glyph_to_obj(obj_to_glyph(obj, rn2_on_display_rng)), x, y, NULL);
+    else if (f->kind == VH_GLYPH_OBJECT)
+        f->glyph_obj_tile = vh_object_to_tile(glyph_to_obj(glyph), x, y, NULL);
+
+    /* traps that are not covered by lava and have been seen */
+    f->seen_trap_tile = V_TILE_NONE;
+    if (f->visible && (trap = t_at(x, y)) && !covers_traps(x, y) && trap->tseen)
+        f->seen_trap_tile = vh_tilemap_misc[trap_to_defsym(trap->ttyp)];
+
+    f->is_furniture = IS_FURNITURE(typ) != 0;
+    f->is_tall = V_EXTRA_FURNITURE(typ);
+    f->is_stone = (typ == STONE);
+    f->is_room = (typ == ROOM);
+    f->seen = (levl[x][y].seenv != 0);
+    f->waslit = (levl[x][y].waslit != 0);
+
+    /* a lowered drawbridge that ends in this doorway */
+    if (typ == DOOR)
+    {
+        f->bridge_west = (x > 0 && levl[x-1][y].typ == DRAWBRIDGE_DOWN &&
+                          levl[x-1][y].seenv != 0);
+        f->bridge_north = (y > 0 && levl[x][y-1].typ == DRAWBRIDGE_DOWN &&
+                           levl[x][y-1].seenv != 0);
+    }
+
+    f->bridge_under_known = 1;
+    switch (levl[x][y].drawbridgemask & DB_UNDER)
+    {
+        case DB_MOAT:  f->bridge_under_tile = vh_tilemap_misc[S_pool]; break;
+        case DB_LAVA:  f->bridge_under_tile = vh_tilemap_misc[S_lava]; break;
+        case DB_ICE:   f->bridge_under_tile = vh_tilemap_misc[S_ice];  break;
+        case DB_FLOOR: f->bridge_under_tile = vh_tilemap_misc[S_room]; break;
+        default:
+            f->bridge_under_known = 0;
+            f->bridge_under_tile = V_TILE_NONE;
+            break;
+    }
+}
+
+
+/* The game shows a glyph on a square.  It shows only one for each, and a
+ * square has up to four things on it: a monster, an object, a trap or
+ * furniture, and the floor.  So the game is asked what else is there
+ * (vh_square_ask), vh_square_decide in vh_maplogic.c works out the tile
+ * of each layer, and the result is stored here, which also notes what
+ * has to be redrawn (vh_set_map_data). */
+static void vh_print_glyph_internal(winid window, coordxy x, coordxy y, int glyph)
+{
+    vh_square_facts facts;
+    vh_square old;
+    vh_square_change change;
+    int memglyph;
 
     /* if we're blind, we also need to print what we remember under us */
     if (!cansee(x,y) && x == u.ux && y == u.uy)
@@ -1022,14 +1157,6 @@ static void vh_print_glyph_internal(winid window, coordxy x, coordxy y, int glyp
         if (glyph != memglyph)
             vh_print_glyph_internal(window, x, y, memglyph);
     }
-
-    int map_mon = vh_map_mon[y][x];
-    int map_obj = vh_map_obj[y][x];
-    int map_trap = vh_map_trap[y][x];
-    int map_back = vh_map_back[y][x];
-    int map_special = V_TILE_NONE;
-    int map_furniture = vh_map_furniture[y][x];
-    int darkness = vh_map_tile_is_dark[y][x];
 
     vh_map_glyph[y][x] = glyph;
 
@@ -1041,307 +1168,38 @@ static void vh_print_glyph_internal(winid window, coordxy x, coordxy y, int glyp
         return;
     }
 
+    old.back = vh_map_back[y][x];
+    old.furniture = vh_map_furniture[y][x];
+    old.trap = vh_map_trap[y][x];
+    old.obj = vh_map_obj[y][x];
+    old.mon = vh_map_mon[y][x];
+    old.effect = vh_map_specialeff[y][x];
+    old.dark = vh_map_tile_is_dark[y][x];
+    old.attr = vh_map_specialattr[y][x];
 
-    /* Nethack will only show us one glyph per position. We need up to 4 "things" per mapsquare:
-     * monsters, objects, traps & furniture, floor & walls.
-     * Therefore we rely on the glyph only for monsters (which are never covered) and magical vision
-     * where we can't just display eg the object a telepathically seen monster is standing on,
-     * because that would be cheating. */
-    if (cansee(x,y))
-    {
-        /* various special effects, these occur only during the player's turn and should be
-         * layered on top of everything else */
-        if (glyph_is_cmap_zap(glyph))
-            map_special = vh_tilemap_misc[cmap];
-        else if (glyph_is_explosion(glyph))
-            map_special = EXPTILEOFFSET + (glyph - GLYPH_EXPLODE_OFF);
-        else if (cmap >= S_digbeam && cmap <= S_ss4)
-            /* digbeam, camera flash, boomerang, magic resistance: these are not floor tiles ... */
-            map_special = vh_tilemap_misc[cmap];
-        else if (cmap == S_poisoncloud)
-            map_special = V_MISC_STINKING_CLOUD;
+    vh_square_ask(x, y, glyph, &facts);
+    vh_square_decide(&facts, &vh_square_named_tiles, &old, &change);
 
-        /* if the player is invisible and can't see himself, nethack does not print a
-         * glyph for him; we need to insert it ourselves */
-        if (x == u.ux && y == u.uy && !canseeself())
-        {
-            vh_map_glyph[y][x] = monnum_to_glyph(u.umonnum, flags.female ? FEMALE : MALE);
-            vh_map_specialattr[y][x] = 0; /* you can't be your own pet */
-            map_mon = V_MISC_PLAYER_INVIS;
-        }
-        /* We rely on the glyph for monsters, as they are never covered by anything
-         * at the start of the turn and dealing with them manually is ugly */
-        else if (glyph_is_monster(glyph))
-        {
-            /* we need special attributes, so that we can highlight the pet */
-            vh_map_specialattr[y][x] = vh_glyph_attributes(glyph, x, y);
+    /* the hero who cannot see herself has no glyph: remember her own */
+    if (facts.hero_unseen)
+        vh_map_glyph[y][x] = monnum_to_glyph(u.umonnum, flags.female ? FEMALE : MALE);
 
-            map_mon = vh_monster_to_tile(glyph_to_mon(glyph),
-                                               (vh_map_specialattr[y][x] & MG_FEMALE) != 0, x, y);
-        }
-        /* handle invisible monsters */
-        else if (glyph_is_invisible(glyph))
-        {
-            vh_map_specialattr[y][x] = vh_glyph_attributes(glyph, x, y);
-            map_mon = V_MISC_INVISIBLE_MONSTER;
-        }
-        /* handle monsters you are warned of */
-        else if (glyph_is_warning(glyph))
-        {
-            map_mon = V_MISC_WARNLEV_1 + glyph_to_warning(glyph);
-            vh_map_specialattr[y][x] = vh_glyph_attributes(glyph, x, y);
-        }
-        /* however they may be temporarily obscured by magic effects... */
-        else if (map_special == V_TILE_NONE)
-            map_mon = V_TILE_NONE;
+    vh_map_specialattr[y][x] = change.sq.attr;
+    vh_map_tile_is_dark[y][x] = change.sq.dark;
 
-        /* visible objects that are not covered by lava */
-        if ((obj = vobj_at(x,y)) && !covers_objects(x,y))
-        {
-            /* glyph_to_obj(obj_to_glyph(foo)) looks like nonsense, but is actually an elegant
-             * way of handling hallucination, especially the complicated matter of hallucinated
-             * corpses... */
-            map_obj = vh_object_to_tile(glyph_to_obj(obj_to_glyph(obj, rn2_on_display_rng)), x, y, NULL);
-        }
-        /* just to make things interesting, the above does not handle thrown/kicked objects... */
-        else if (glyph_is_object(glyph))
-        {
-            map_obj = vh_object_to_tile(glyph_to_obj(glyph), x, y, NULL);
-        }
-        else
-            map_obj = V_TILE_NONE;
-
-        /* traps that are not covered by lava and have been seen */
-        if ((trap = t_at(x,y)) && !covers_traps(x,y) && trap->tseen)
-        {
-            map_trap = vh_tilemap_misc[trap_to_defsym(trap->ttyp)];
-        }
-        else
-            map_trap = V_TILE_NONE;
-
-        /* handle furniture: altars, stairs,...
-         * furniture is separated out from walls and floors, so that it can be used on any
-         * type of floor, rather than producing a discolored blob*/
-        if (cmap >= S_upstair && cmap <= S_fountain)
-        {
-            /* this is a mimic pretending to be part of the dungeon */
-            map_furniture = vh_tilemap_misc[cmap];
-            map_back = V_TILE_FLOOR_COBBLESTONE;
-        }
-        else if (IS_FURNITURE(levl[x][y].typ))
-        {
-            map_furniture = vh_tilemap_misc[vh_glyph_to_cmap(back_to_glyph(x,y))];
-            /* furniture is only found in rooms, so set the background type */
-            map_back = V_TILE_FLOOR_COBBLESTONE;
-        }
-        else if (cmap >= S_ndoor && cmap <= S_tree)
-        {
-            /* this is a mimic pretending to be part of the dungeon */
-            map_furniture = vh_tilemap_misc[cmap];
-            map_back = V_TILE_FLOOR_ROUGH;
-        }
-        else if (V_EXTRA_FURNITURE(levl[x][y].typ))
-        {
-            /* this stuff is not furniture, but we need to draw it at the same time,
-             * so we pack it in with the furniture ...*/
-            map_furniture = vh_tilemap_misc[vh_glyph_to_cmap(back_to_glyph(x,y))];
-            map_back = V_TILE_FLOOR_ROUGH;
-        }
-        else
-        {
-            map_furniture = V_TILE_NONE;
-            map_back = vh_tilemap_misc[vh_glyph_to_cmap(back_to_glyph(x,y))];
-            if (map_special == V_TILE_NONE && cmap == S_cloud && back_to_glyph(x,y) != glyph)
-                map_special = V_MISC_STINKING_CLOUD;
-        }
-
-        /* physically seen tiles cannot be dark */
-        vh_map_tile_is_dark[y][x] = 0;
-    }
-
-    /* location seen via some form of magical vision OR
-     * when a save is restored*/
-    else
-    {
-        /* if we can see a monster here, it will be re-shown explicitly */
-        map_mon = V_TILE_NONE;
-
-        /* need to clear special effect explicitly here:
-         * if we just got blinded by lightnig, the beam will remain onscreen otherwise */
-        map_special = V_TILE_NONE;
-
-        /* monsters */
-        if (glyph_is_monster(glyph))
-        {
-            vh_map_specialattr[y][x] = vh_glyph_attributes(glyph, x, y);
-
-            map_mon = vh_monster_to_tile(glyph_to_mon(glyph),
-                                               (vh_map_specialattr[y][x] & MG_FEMALE) != 0, x, y);
-
-            /* if seen telepathically in an unexplored area, it might not have a floor */
-            if (map_back == V_MISC_UNMAPPED_AREA && levl[x][y].typ != STONE)
-                map_back = V_MISC_FLOOR_NOT_VISIBLE;
-        }
-
-        /* handle invisible monsters */
-        else if (glyph_is_invisible(glyph))
-        {
-            vh_map_specialattr[y][x] = vh_glyph_attributes(glyph, x, y);
-            map_mon = V_MISC_INVISIBLE_MONSTER;
-        }
-
-        /* handle monsters you are warned of */
-        else if (glyph_is_warning(glyph))
-        {
-            map_mon = V_MISC_WARNLEV_1 + glyph_to_warning(glyph);
-            if (map_back == V_MISC_UNMAPPED_AREA && levl[x][y].typ != STONE)
-                map_back = V_MISC_FLOOR_NOT_VISIBLE;
-        }
-
-        /* same as above, for objects */
-        else if (glyph_is_object(glyph))
-        {
-            map_obj = vh_object_to_tile(glyph_to_obj(glyph), x, y, NULL);
-            if (map_back == V_MISC_UNMAPPED_AREA && levl[x][y].typ != STONE)
-                map_back = V_MISC_FLOOR_NOT_VISIBLE;
-        }
-
-        /* traps are not seen magically (I think?), so this only triggers when loading a level */
-        else if (glyph_is_trap(glyph))
-        {
-            map_trap = vh_tilemap_misc[cmap];
-            if (map_back == V_MISC_UNMAPPED_AREA)
-                map_back = V_MISC_FLOOR_NOT_VISIBLE;
-        }
-	
-        else if (cmap < MAXPCHARS)
-        {
-            /* Nethack shows us the cmaps, therefore there are no traps or objects here */
-            map_obj = V_TILE_NONE;
-            map_trap = V_TILE_NONE;
-
-            /* IS_FURNITURE() may be true while the cmap is S_stone for dark rooms  */
-            if (IS_FURNITURE(levl[x][y].typ) && cmap != S_stone)
-            {
-                map_furniture = vh_tilemap_misc[cmap];
-                map_back = V_TILE_FLOOR_COBBLESTONE;
-            }
-            else if (V_EXTRA_FURNITURE(levl[x][y].typ) && cmap != S_stone)
-            {
-                /* V_EXTRA_FURNITURE = doors, drawbridges, iron bars
-                 * that stuff is not furniture, but we need to draw it at the same time,
-                 * so we pack it in with the furniture ...*/
-                map_furniture = vh_tilemap_misc[vh_glyph_to_cmap(back_to_glyph(x,y))];
-                map_back = V_TILE_FLOOR_ROUGH;
-            }
-            else
-            {
-                map_furniture = V_TILE_NONE;
-                map_back = vh_tilemap_misc[cmap];
-            }
-        }
-
-        /* When a save is restored, we are shown a number of glyphs for objects, traps, etc
-         * whose background we actually know and can display, even though we can't physically see it*/
-        if (levl[x][y].seenv != 0 && map_back == V_MISC_FLOOR_NOT_VISIBLE)
-        {
-            if (IS_FURNITURE(levl[x][y].typ))
-            {
-                map_furniture = vh_tilemap_misc[vh_glyph_to_cmap(back_to_glyph(x,y))];
-                /* furniture is only found in rooms, so set the background type */
-                map_back = V_TILE_FLOOR_COBBLESTONE;
-            }
-            else if (V_EXTRA_FURNITURE(levl[x][y].typ))
-            {
-                /* this stuff is not furniture, but we need to draw it at the same time,
-                 * so we pack it in with the furniture ...*/
-                map_furniture = vh_tilemap_misc[vh_glyph_to_cmap(back_to_glyph(x,y))];
-                map_back = V_TILE_FLOOR_ROUGH;
-            }
-            else
-            {
-                map_furniture = V_TILE_NONE;
-                map_back = vh_tilemap_misc[vh_glyph_to_cmap(back_to_glyph(x,y))];
-            }
-        }
-
-        /* handle unlit room tiles; until now we were assuming them to be lit; whereas tiles
-         * converted via vh_tilemap_misc are currently V_TILE_NONE */
-        if ( ((!levl[x][y].waslit) && map_back == V_TILE_FLOOR_COBBLESTONE) ||
-           (levl[x][y].typ == ROOM && map_back == V_MISC_UNMAPPED_AREA &&
-           levl[x][y].seenv))
-        {
-            map_back = V_TILE_FLOOR_COBBLESTONE;
-            vh_map_tile_is_dark[y][x] = 2;
-        }
-        else
-            vh_map_tile_is_dark[y][x] = 1;
-    }
-
-    /* if the lightlevel changed, we need to force the tile to be updated */
-    int force_update = (darkness != vh_map_tile_is_dark[y][x]);
-
-
-    /* fix drawbriges, so they don't start in the middle of the moat when they're open */
-    /* horizontal drawbridges */
-    if (levl[x][y].typ == DOOR &&
-       levl[x-1][y].typ == DRAWBRIDGE_DOWN && levl[x-1][y].seenv)
-    {
-        map_furniture = V_MISC_HODBRIDGE;
-        switch (levl[x][y].drawbridgemask & DB_UNDER)
-        {
-            case DB_MOAT:  
-                vh_set_map_data(vh_map_back, x-1, y, vh_tilemap_misc[S_pool], force_update);
-                break;
-
-            case DB_LAVA:
-                vh_set_map_data(vh_map_back, x-1, y, vh_tilemap_misc[S_lava], force_update);
-                break;
-
-            case DB_ICE:
-                vh_set_map_data(vh_map_back, x-1, y, vh_tilemap_misc[S_ice], force_update);
-                break;
-
-            case DB_FLOOR:
-                vh_set_map_data(vh_map_back, x-1, y, vh_tilemap_misc[S_room], force_update);
-                break;
-        }
-    }
-
-
-    /* vertical drawbridges */
-    if (levl[x][y].typ == DOOR &&
-       levl[x][y-1].typ == DRAWBRIDGE_DOWN && levl[x][y-1].seenv)
-    {
-        map_furniture = V_MISC_VODBRIDGE;
-        switch (levl[x][y].drawbridgemask & DB_UNDER)
-        {
-            case DB_MOAT:
-                vh_set_map_data(vh_map_back, x, y-1, vh_tilemap_misc[S_pool], force_update);
-                break;
-
-            case DB_LAVA:
-                vh_set_map_data(vh_map_back, x, y-1, vh_tilemap_misc[S_lava], force_update);
-                break;
-
-            case DB_ICE:
-                vh_set_map_data(vh_map_back, x, y-1, vh_tilemap_misc[S_ice], force_update);
-                break;
-
-            case DB_FLOOR:
-                vh_set_map_data(vh_map_back, x, y-1, vh_tilemap_misc[S_room], force_update);
-                break;
-        }
-    }
+    /* what is under a lowered drawbridge that ends here */
+    if (change.set_west)
+        vh_set_map_data(vh_map_back, x-1, y, change.under_tile, change.force);
+    if (change.set_north)
+        vh_set_map_data(vh_map_back, x, y-1, change.under_tile, change.force);
 
     /* write new map data */
-
-    vh_set_map_data(vh_map_mon, x, y, map_mon, force_update);
-    vh_set_map_data(vh_map_obj, x, y, map_obj, force_update);
-    vh_set_map_data(vh_map_trap, x, y, map_trap, force_update);
-    vh_set_map_data(vh_map_specialeff, x, y, map_special, force_update);
-    vh_set_map_data(vh_map_furniture, x, y, map_furniture, force_update);
-    vh_set_map_data(vh_map_back, x, y, map_back, force_update);
+    vh_set_map_data(vh_map_mon, x, y, change.sq.mon, change.force);
+    vh_set_map_data(vh_map_obj, x, y, change.sq.obj, change.force);
+    vh_set_map_data(vh_map_trap, x, y, change.sq.trap, change.force);
+    vh_set_map_data(vh_map_specialeff, x, y, change.sq.effect, change.force);
+    vh_set_map_data(vh_map_furniture, x, y, change.sq.furniture, change.force);
+    vh_set_map_data(vh_map_back, x, y, change.sq.back, change.force);
 }
 
 

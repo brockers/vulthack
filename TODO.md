@@ -21,7 +21,7 @@ old one, and nothing is read from the old places.
 
 `make test` runs unit tests for the parts of the interface that are plain
 logic.  They live in `vulthack/tests/` and need only a C compiler.  So far
-they cover four files that were split off for the purpose and that use
+they cover five files that were split off for the purpose and that use
 neither SDL nor the game:
 
 | File | What it holds |
@@ -30,8 +30,9 @@ neither SDL nor the game:
 | `vh_wintree.c` | window ids, the window tree, the window under a point, the event stack |
 | `vh_util.c` | map square to pixel and back, rectangle overlap, menu letters and columns, keys, the mouse wheel |
 | `vh_evlogic.c` | what a key or a click means to the main screen, the dialogs, the menus and the lists of items |
+| `vh_maplogic.c` | the tile of each layer of a map square, the part of the screen a changed square touches |
 
-That is about 2,500 of the interface's 15,500 lines.  The two steps below
+That is about 2,800 of the interface's 15,800 lines.  The two steps below
 would bring the logic that matters most under test.
 
 ### Step 2: separate deciding from drawing in the map code
@@ -41,11 +42,12 @@ square and they draw it.  Most are in `vh_map.c`, `vh_win.c`,
 `vh_init.c` and `vh_sdl.c`.  Split each so that one function
 returns the decision as data and another draws it.
 
-- Start with `vh_print_glyph` in `vh_map.c`: it picks the tiles
-  for a square's layers (floor, object, monster, effects) and also works
-  out the screen rectangles to redraw.  Have it fill in a small struct of
-  tile numbers and flags, and let a separate function turn a changed
-  square into rectangles.
+- `vh_print_glyph` in `vh_map.c` is done.  It asks the game about the
+  square (`vh_square_ask`), and `vh_maplogic.c` works out the tile of
+  each layer (`vh_square_decide`) and the rectangle to redraw
+  (`vh_square_dirty_rect`).  What `vh_square_ask` itself gets from the
+  game (the tile for a monster or an object, the dungeon symbol table)
+  needs the game to test (step 3).
 - Do the same for `vh_draw_level` and `vh_draw_minimap`, which
   recompute wall and floor-edge choices while they draw.
 - The event handlers are done: they are in `vh_ev_main.c`,
