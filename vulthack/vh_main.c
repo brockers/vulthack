@@ -125,6 +125,7 @@ struct window_procs vh_procs = {
 
 
 static int vh_stop_travelling = 0;
+static vh_travel_watch vh_travel = {{{-1,-1}, {-1,-1}}, 0};
 
 
 
@@ -952,6 +953,12 @@ int vh_nh_poskey(coordxy *x, coordxy *y, int *mod)
 {
     vh_event result = {-1,-1,0};
 
+    /* with the debug option on, the log says when a travel is over; the
+     * scripted test run (tests/smoke) waits for that, because a key sent
+     * while the hero still travels stops her and is lost */
+    if (vh_travel_finished(&vh_travel, svc.context.travel) && vh_opts.debug)
+        vh_write_log(V_LOG_NOTE, NULL, 0, "travel ended at %d,%d\n", u.ux, u.uy);
+
     /* the game wants a new command, so what was chosen for an item in the
      * inventory is done (or was cancelled): go back to the inventory */
     if (vh_inventory_reopen && program_state.input_state == commandInp)
@@ -1217,14 +1224,19 @@ void vh_curs(winid window, int x, int y)
 }
 
 
+/* a click on the map has asked the game to travel */
+void vh_travel_begun(void)
+{
+    vh_travel_watch_begin(&vh_travel);
+}
+
+
 /* called by the core, this function is intended to do window event processing
  * we misuse it to stop travelling, either because this was requested, or
  * because a loop in the travel algorithm was detected */
 void vh_get_nh_event(void)
 {
-    static vh_travel_watch watch = {{{-1,-1}, {-1,-1}}};
-
-    if (vh_travel_should_stop(&watch, svc.context.travel,
+    if (vh_travel_should_stop(&vh_travel, svc.context.travel,
                                     vh_stop_travelling, u.ux, u.uy))
     {
         /* nomul() ends the travel and also clears the count of moves

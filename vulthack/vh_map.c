@@ -2076,6 +2076,7 @@ int vh_perform_map_action(int action_id, point mappos)
             iflags.travelcc.x = u.tx = mappos.x;
             iflags.travelcc.y = u.ty = mappos.y;
             cmdq_add_ec(CQ_CANNED, dotravel_target);
+            vh_travel_begun();
             return CMD_REDRAW;
 
         case V_ACTION_MOVE_HERE:

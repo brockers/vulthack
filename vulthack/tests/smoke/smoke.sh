@@ -220,6 +220,13 @@ run_scenario() {
             click)  # click DX DY: left-click a map square near the hero
                 map_pixel "$1" "$2" && xdotool mousemove $px $py sleep 0.2 click 1 ||
                     fail "no window to click in" ;;
+            travel) # travel DX DY: the same, and wait until the hero has
+                    # stopped: a key sent while she travels stops her and is lost
+                if map_pixel "$1" "$2" && xdotool mousemove $px $py sleep 0.2 click 1; then
+                    wait_for "travel ended" 20 || fail "the travel did not end"
+                else
+                    fail "no window to click in"
+                fi ;;
             rclick) map_pixel "$1" "$2" && xdotool mousemove $px $py sleep 0.2 click 3 ||
                     fail "no window to click in" ;;
             point)  map_pixel "$1" "$2" && xdotool mousemove $px $py ||

@@ -20,6 +20,7 @@ extern void win_vh_init(int);
 /* external declarations */
 extern void vh_init_nhwindows(int *, char **);
 extern void vh_get_nh_event(void);
+extern void vh_travel_begun(void);
 extern void vh_exit_nhwindows(const char *);
 extern void vh_suspend_nhwindows(const char *);
 extern void vh_resume_nhwindows(void);

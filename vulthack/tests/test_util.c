@@ -286,6 +286,45 @@ static void test_travel_not_travelling(void)
 }
 
 
+/* the end of a travel is told once, when the game asks for a command again */
+static void test_travel_finished(void)
+{
+    vh_travel_watch watch = fresh_watch();
+
+    /* no travel, nothing to tell */
+    CHECK_INT(vh_travel_finished(&watch, 0), 0);
+
+    /* asked for, under way, arrived */
+    vh_travel_watch_begin(&watch);
+    CHECK_INT(vh_travel_should_stop(&watch, 1, 0, 10, 5), 0);
+    CHECK_INT(vh_travel_finished(&watch, 1), 0);
+    CHECK_INT(vh_travel_should_stop(&watch, 1, 0, 11, 5), 0);
+    CHECK_INT(vh_travel_should_stop(&watch, 0, 0, 12, 5), 0);
+    CHECK_INT(vh_travel_finished(&watch, 0), 1);
+    CHECK_INT(vh_travel_finished(&watch, 0), 0);
+
+    /* asked for and over without a turn taken: there was no way there */
+    vh_travel_watch_begin(&watch);
+    CHECK_INT(vh_travel_finished(&watch, 0), 1);
+    CHECK_INT(vh_travel_finished(&watch, 0), 0);
+
+    /* started with the game's own travel command, not by a click */
+    CHECK_INT(vh_travel_should_stop(&watch, 1, 0, 10, 5), 0);
+    CHECK_INT(vh_travel_finished(&watch, 0), 1);
+
+    /* stopped by a key on the way */
+    CHECK_INT(vh_travel_should_stop(&watch, 1, 0, 10, 5), 0);
+    CHECK_INT(vh_travel_should_stop(&watch, 1, 1, 11, 5), 1);
+    CHECK_INT(vh_travel_finished(&watch, 0), 1);
+    CHECK_INT(vh_travel_finished(&watch, 0), 0);
+
+    /* a reset forgets a travel that was asked for */
+    vh_travel_watch_begin(&watch);
+    vh_travel_watch_reset(&watch);
+    CHECK_INT(vh_travel_finished(&watch, 0), 0);
+}
+
+
 #define ROW 20                              /* height of a test line */
 #define STEP (ROW + V_MENU_ENTRY_SPACING)   /* from one line to the next */
 #define GAP 24
@@ -1154,6 +1193,7 @@ int main(void)
     RUN(test_travel_stop_requested);
     RUN(test_travel_back_and_forth);
     RUN(test_travel_not_travelling);
+    RUN(test_travel_finished);
     RUN(test_flow_one_column);
     RUN(test_flow_breaks);
     RUN(test_flow_heading_not_left_behind);

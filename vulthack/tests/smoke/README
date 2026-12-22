@@ -55,6 +55,8 @@ scenario.
     type TEXT        type text
     click DX DY      left-click the map square DX east and DY south of the
                      hero (the view is centred on her)
+    travel DX DY     the same click on a square two or more away, which
+                     makes the hero travel; waits until she has stopped
     rclick DX DY     the same with the right button
     point DX DY      move the pointer there
     clickat X Y      left-click a pixel of the window
@@ -79,8 +81,12 @@ Things to know:
   scenarios/20-move.smoke.
 - Clicks have to land inside the window: with a 1200x860 window that is
   about ten squares either way along a row or column.
-- A click that travels stops beside a monster in the way; keep travel
-  clicks clear of the newt on the test level.
+- A key sent while the hero travels stops her and is lost, so use "travel"
+  and not "click" for a click that travels, unless stopping her is the point
+  (scenarios/25-travel-stop.smoke).
+- A travel stops beside a monster in the way; keep travel clicks clear of
+  the newt on the test level.  The newt is paralysed for good there: one
+  that only sleeps wakes at random and wanders into the way.
 - Keys sent while a dialog is still opening are not lost, but a "sleep 1"
   before a screenshot lets the picture catch up.
 - End every scenario by saving or quitting and then "exit", so that the

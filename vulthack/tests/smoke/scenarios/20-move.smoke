@@ -30,11 +30,11 @@ key b
 hero 40 10
 
 # a click on a distant square travels there
-click 4 0
+travel 4 0
 hero 44 10
-click -3 -2
+travel -3 -2
 hero 41 8
-click -1 2
+travel -1 2
 hero 40 10
 shot back
 

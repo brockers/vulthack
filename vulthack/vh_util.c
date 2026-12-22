@@ -126,10 +126,40 @@ int vh_find_menu_accelerator(char *used_accelerators)
 
 
 
-void vh_travel_watch_reset(vh_travel_watch *watch)
+/* forget the squares of the travel that is over */
+static void vh_travel_watch_forget(vh_travel_watch *watch)
 {
     watch->last[0].x = watch->last[0].y = -1;
     watch->last[1].x = watch->last[1].y = -1;
+}
+
+
+void vh_travel_watch_reset(vh_travel_watch *watch)
+{
+    vh_travel_watch_forget(watch);
+    watch->started = 0;
+}
+
+
+/* A travel was asked for.  It may be over before the game has taken a
+ * single turn (no way there), so this is noted when it is asked for and
+ * not only when the hero is seen travelling. */
+void vh_travel_watch_begin(vh_travel_watch *watch)
+{
+    watch->started = 1;
+}
+
+
+/* Called when the game wants the next command: has a travel come to its
+ * end since this was last asked?  That is said once for each travel,
+ * whether the hero got there, was stopped or never set off. */
+int vh_travel_finished(vh_travel_watch *watch, int travelling)
+{
+    if (!watch->started || travelling)
+        return 0;
+
+    watch->started = 0;
+    return 1;
 }
 
 
@@ -143,15 +173,17 @@ int vh_travel_should_stop(vh_travel_watch *watch, int travelling,
 {
     if (!travelling)
     {
-        vh_travel_watch_reset(watch);
+        vh_travel_watch_forget(watch);
         return 0;
     }
+
+    watch->started = 1;
 
     if (stop_requested ||
         ((watch->last[1].x != watch->last[0].x || watch->last[1].y != watch->last[0].y) &&
          watch->last[1].x == x && watch->last[1].y == y))
     {
-        vh_travel_watch_reset(watch);
+        vh_travel_watch_forget(watch);
         return 1;
     }
 

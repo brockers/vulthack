@@ -12,7 +12,10 @@ des.teleport_region({ region = {40,10,40,10}, region_islev = true, dir = "both" 
 -- without a des.map, des.monster and des.object count columns from 0.
 
 -- something to look at, two squares east and two south of the hero (42,12)
-des.monster({ id = "newt", x = 41, y = 12, peaceful = 1, asleep = 1 });
+-- paralyzed = 127 is for good (the game keeps the count modulo 127, and 0
+-- never runs out).  A newt that only sleeps wakes at random, and then
+-- wanders into the way of the hero.
+des.monster({ id = "newt", x = 41, y = 12, peaceful = 1, asleep = 1, paralyzed = 127 });
 -- something to pick up, one square west (39,10)
 des.object({ id = "apple", x = 38, y = 10, buc = "uncursed" });
 -- something that stands out, three squares north (40,7)

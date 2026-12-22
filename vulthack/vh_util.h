@@ -74,12 +74,16 @@ extern int vh_menu_layout_columns(vh_menu_entry *entries, int count,
                                         int gap, int left, int top,
                                         vh_menu_columns *result);
 
-/* where the hero stood on the last two turns of travelling */
+/* where the hero stood on the last two turns of travelling, and whether a
+ * travel was started that has not been reported as finished yet */
 typedef struct {
     point last[2];
+    int started;
 } vh_travel_watch;
 
 extern void vh_travel_watch_reset(vh_travel_watch *watch);
+extern void vh_travel_watch_begin(vh_travel_watch *watch);
+extern int vh_travel_finished(vh_travel_watch *watch, int travelling);
 extern int vh_travel_should_stop(vh_travel_watch *watch, int travelling,
                                        int stop_requested, int x, int y);
 
