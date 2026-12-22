@@ -161,6 +161,18 @@ static void test_unlink(void)
     CHECK_PTR(root->last_child, NULL);
     CHECK_INT(vh_wintree_count(), 1);
 
+    /* a list forgets the row toggled last when that row goes, and only then */
+    a = vh_wintree_add(root);
+    b = vh_wintree_add(root);
+    root->pd.ow_lasttoggled = b;
+    vh_wintree_unlink(a);
+    CHECK_PTR(root->pd.ow_lasttoggled, b);
+    vh_wintree_unlink(b);
+    CHECK_PTR(root->pd.ow_lasttoggled, NULL);
+    free(a);
+    free(b);
+    CHECK_INT(vh_wintree_count(), 1);
+
     /* unlinking twice must not count the window out twice */
     vh_wintree_unlink(c);
     CHECK_INT(vh_wintree_count(), 1);

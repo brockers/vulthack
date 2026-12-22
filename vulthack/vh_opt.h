@@ -42,12 +42,24 @@ struct vh_optstruct {
 extern struct vh_optstruct vh_opts;
 
 
+/* Event sound types */
+enum vh_event_sound {
+    V_EVENT_SOUND_TYPE_NONE = 0,
+    V_EVENT_SOUND_TYPE_SND,
+    V_EVENT_SOUND_TYPE_MUS,
+    V_EVENT_SOUND_TYPE_RANDOM_SONG,
+    V_EVENT_SOUND_TYPE_CD_AUDIO,
+};
+
+
 /* vh_optparse.c: no SDL, no game; unit tested in tests/ */
 extern void vh_opts_set_defaults(void);
 extern void vh_opts_sanitize(void);
 extern void vh_read_main_config(FILE * fp);
 extern char * vh_get_userdir(void);
 extern int vh_make_dirs(const char *path);
+extern int vh_parse_sound_line(const char *line, char *pattern, size_t patsize,
+                               char *file, size_t filesize);
 
 /* vh_opt.c */
 extern void vh_read_options(void);

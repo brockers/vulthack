@@ -1,7 +1,10 @@
 /* Unit tests for vh_util.c: map squares and pixels, rectangles,
  * menu letters, stopping travel, menu columns, labels of the naming and loot menus */
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "vtest.h"
 #include "vh_util.h"
@@ -823,7 +826,13 @@ static void test_convert_key(void)
     CHECK_INT(key('p', VHKMOD_LCTRL, 'p', &np), 16);
     CHECK_INT(key(VHK_OTHER, VHKMOD_LCTRL, '[', &np), 27);
     CHECK_INT(key('e', VHKMOD_ALT, 'e', &np), 0x80 | 'e');
-    CHECK_INT(key('e', VHKMOD_ALT | VHKMOD_LSHIFT, 'E', &np), 0x80 | 'e');
+    /* alt with shift is a command of its own: M-o offers, M-O is the overview */
+    CHECK_INT(key('e', VHKMOD_ALT | VHKMOD_LSHIFT, 'E', &np), 0x80 | 'E');
+    CHECK_INT(key('o', VHKMOD_ALT, 'o', &np), 0x80 | 'o');
+    CHECK_INT(key('o', VHKMOD_ALT | VHKMOD_RSHIFT, 'O', &np), 0x80 | 'O');
+    CHECK_INT(key('o', VHKMOD_ALT | VHKMOD_RSHIFT, 'o', &np), 0x80 | 'O');
+    /* ctrl wins over alt, and has no capitals */
+    CHECK_INT(key('d', VHKMOD_LCTRL | VHKMOD_ALT | VHKMOD_LSHIFT, 'D', &np), 4);
 
     /* never a shell, never suspend */
     CHECK_INT(key(VHK_OTHER, VHKMOD_LSHIFT, '!', &np), 0);
@@ -857,11 +866,276 @@ static void test_convert_key(void)
     CHECK_INT(key(VHK_KP3, 0, 0, &np), 0);
     CHECK_INT(np, '3');
 
+    /* the keys of the keypad that are not a direction, with or without
+     * the character filled in */
+    CHECK_INT(key(VHK_KP5, 0, 0, &np), '5');
+    CHECK_INT(np, 0);
+    CHECK_INT(key(VHK_KP5, 0, '5', &np), '5');
+    CHECK_INT(key(VHK_KP0, 0, 0, &np), '0');
+    CHECK_INT(key(VHK_KP_PLUS, 0, 0, &np), '+');
+    CHECK_INT(key(VHK_KP_MINUS, 0, 0, &np), '-');
+    CHECK_INT(key(VHK_KP_MULTIPLY, 0, 0, &np), '*');
+    CHECK_INT(key(VHK_KP_DIVIDE, 0, 0, &np), '/');
+    CHECK_INT(key(VHK_KP_PERIOD, 0, 0, &np), '.');
+
     /* keys that give nothing */
     CHECK_INT(key(VHK_F1, 0, 0, &np), 0);
     CHECK_INT(np, 0);
+    CHECK_INT(key(VHK_LSHIFT, VHKMOD_LSHIFT, 0, &np), 0);
+    CHECK_INT(key(VHK_LALT, VHKMOD_ALT, 0, &np), 0);
     CHECK_INT(key(VHK_OTHER, 0, 0xe9, &np), 0);
     CHECK_INT(key(VHK_OTHER, 0, 0x7f, &np), 0);
+}
+
+
+/* the characters of the keypad, for text fields and counts */
+static void test_keypad_char(void)
+{
+    CHECK_INT(vh_keypad_char(VHK_KP0), '0');
+    CHECK_INT(vh_keypad_char(VHK_KP1), '1');
+    CHECK_INT(vh_keypad_char(VHK_KP2), '2');
+    CHECK_INT(vh_keypad_char(VHK_KP3), '3');
+    CHECK_INT(vh_keypad_char(VHK_KP4), '4');
+    CHECK_INT(vh_keypad_char(VHK_KP5), '5');
+    CHECK_INT(vh_keypad_char(VHK_KP6), '6');
+    CHECK_INT(vh_keypad_char(VHK_KP7), '7');
+    CHECK_INT(vh_keypad_char(VHK_KP8), '8');
+    CHECK_INT(vh_keypad_char(VHK_KP9), '9');
+    CHECK_INT(vh_keypad_char(VHK_KP_PERIOD), '.');
+    CHECK_INT(vh_keypad_char(VHK_KP_ENTER), 0);
+    CHECK_INT(vh_keypad_char(VHK_UP), 0);
+    CHECK_INT(vh_keypad_char('5'), 0);
+    CHECK_INT(vh_keypad_char(VHK_OTHER), 0);
+}
+
+
+/* shift and its like type nothing: a menu that any key closes must let
+ * them pass, or no capital letter can be typed in it */
+static void test_key_is_modifier(void)
+{
+    CHECK(vh_key_is_modifier(VHK_LSHIFT));
+    CHECK(vh_key_is_modifier(VHK_RSHIFT));
+    CHECK(vh_key_is_modifier(VHK_LCTRL));
+    CHECK(vh_key_is_modifier(VHK_RCTRL));
+    CHECK(vh_key_is_modifier(VHK_LALT));
+    CHECK(vh_key_is_modifier(VHK_RALT));
+    CHECK(vh_key_is_modifier(VHK_LGUI));
+    CHECK(vh_key_is_modifier(VHK_RGUI));
+    CHECK(vh_key_is_modifier(VHK_MODE));
+    CHECK(vh_key_is_modifier(VHK_NUMLOCK));
+    CHECK(vh_key_is_modifier(VHK_CAPSLOCK));
+    CHECK(vh_key_is_modifier(VHK_COMPOSE));
+
+    CHECK(!vh_key_is_modifier('P'));
+    CHECK(!vh_key_is_modifier('p'));
+    CHECK(!vh_key_is_modifier(VHK_ESCAPE));
+    CHECK(!vh_key_is_modifier(VHK_RETURN));
+    CHECK(!vh_key_is_modifier(VHK_UP));
+    CHECK(!vh_key_is_modifier(VHK_KP5));
+    CHECK(!vh_key_is_modifier(VHK_F1));
+    CHECK(!vh_key_is_modifier(VHK_F12));
+    CHECK(!vh_key_is_modifier(VHK_OTHER));
+    CHECK(!vh_key_is_modifier(VHK_UNKNOWN));
+}
+
+
+/* a wheel with notches: one event, one step */
+static void test_wheel_notches(void)
+{
+    vh_wheel w = { 0 };
+
+    CHECK_INT(vh_wheel_steps(&w, 1.0f), 1);
+    CHECK_INT(vh_wheel_steps(&w, 1.0f), 1);
+    CHECK_INT(vh_wheel_steps(&w, -1.0f), -1);
+    CHECK_INT(vh_wheel_steps(&w, 3.0f), 3);
+    CHECK_INT(vh_wheel_steps(&w, 0.0f), 0);
+}
+
+
+/* a touchpad: many small parts make up a step */
+static void test_wheel_parts(void)
+{
+    vh_wheel w = { 0 };
+    int i, steps = 0;
+
+    /* thirty events of a tenth are three steps, not thirty */
+    for (i = 0; i < 30; i++)
+        steps += vh_wheel_steps(&w, 0.1f);
+    CHECK_INT(steps, 3);
+
+    steps = 0;
+    for (i = 0; i < 8; i++)
+        steps += vh_wheel_steps(&w, -0.25f);
+    CHECK_INT(steps, -2);
+
+    /* what is left over counts towards the next step */
+    w.rest = 0;
+    CHECK_INT(vh_wheel_steps(&w, 0.75f), 0);
+    CHECK_INT(vh_wheel_steps(&w, 0.75f), 1);
+    CHECK_INT(vh_wheel_steps(&w, 0.5f), 1);
+    CHECK_INT(vh_wheel_steps(&w, 2.5f), 2);
+    CHECK_INT(vh_wheel_steps(&w, 0.5f), 1);
+}
+
+
+/* turning back does not have to undo what was left over first */
+static void test_wheel_turns_back(void)
+{
+    vh_wheel w = { 0 };
+
+    CHECK_INT(vh_wheel_steps(&w, 0.9f), 0);
+    CHECK_INT(vh_wheel_steps(&w, -0.5f), 0);
+    CHECK_INT(vh_wheel_steps(&w, -0.5f), -1);
+    CHECK_INT(vh_wheel_steps(&w, 0.5f), 0);
+    CHECK_INT(vh_wheel_steps(&w, 0.5f), 1);
+}
+
+
+/* the variables that make SDL load a library */
+static void test_env_names_library(void)
+{
+    CHECK(vh_env_names_library("SDL3_DYNAMIC_API"));
+    CHECK(vh_env_names_library("SDL3_DYNAMIC_API=/home/me/x.so"));
+    CHECK(vh_env_names_library("SDL_DYNAMIC_API"));
+    CHECK(vh_env_names_library("SDL_OPENGL_LIBRARY"));
+    CHECK(vh_env_names_library("SDL_EGL_LIBRARY=/home/me/x.so"));
+    CHECK(vh_env_names_library("SDL_VULKAN_LIBRARY"));
+
+    CHECK(!vh_env_names_library("SDL_VIDEODRIVER"));
+    CHECK(!vh_env_names_library("SDL_VIDEODRIVER=x_LIBRARY"));
+    CHECK(!vh_env_names_library("SDL_AUDIODRIVER=SDL3_DYNAMIC_API"));
+    CHECK(!vh_env_names_library("HOME=/home/SDL3_DYNAMIC_API"));
+    CHECK(!vh_env_names_library("MY_LIBRARY"));
+    CHECK(!vh_env_names_library("XSDL3_DYNAMIC_API"));
+    CHECK(!vh_env_names_library("SDL"));
+    CHECK(!vh_env_names_library(""));
+}
+
+
+static void test_env_drop_libraries(void)
+{
+    setenv("SDL3_DYNAMIC_API", "/tmp/x.so", 1);
+    setenv("SDL_EGL_LIBRARY", "/tmp/y.so", 1);
+    setenv("SDL_VIDEODRIVER", "wayland", 1);
+    setenv("VTEST_KEEP", "SDL3_DYNAMIC_API", 1);
+
+    CHECK_INT(vh_env_drop_libraries(), 2);
+    CHECK_PTR(getenv("SDL3_DYNAMIC_API"), NULL);
+    CHECK_PTR(getenv("SDL_EGL_LIBRARY"), NULL);
+    CHECK_STR(getenv("SDL_VIDEODRIVER"), "wayland");
+    CHECK_STR(getenv("VTEST_KEEP"), "SDL3_DYNAMIC_API");
+
+    /* nothing left to drop */
+    CHECK_INT(vh_env_drop_libraries(), 0);
+
+    unsetenv("SDL_VIDEODRIVER");
+    unsetenv("VTEST_KEEP");
+}
+
+
+static void slurp(const char *path, char *buf, size_t size)
+{
+    FILE *fp = fopen(path, "r");
+    size_t n = fp ? fread(buf, 1, size - 1, fp) : 0;
+
+    buf[n] = '\0';
+    if (fp)
+        fclose(fp);
+}
+
+static void spit(const char *path, const char *text)
+{
+    FILE *fp = fopen(path, "w");
+
+    if (!fp)
+    {
+        perror(path);
+        exit(2);
+    }
+    fputs(text, fp);
+    fclose(fp);
+}
+
+
+/* the player's config file is written only if it is a plain file of its own */
+static void test_fopen_nofollow(void)
+{
+    char dir[] = "/tmp/vtest-util-XXXXXX";
+    char conf[64], victim[64], link_[64], buf[64];
+    FILE *fp;
+
+    if (!mkdtemp(dir))
+    {
+        perror("mkdtemp");
+        exit(2);
+    }
+    snprintf(conf, sizeof conf, "%s/conf", dir);
+    snprintf(victim, sizeof victim, "%s/record", dir);
+    snprintf(link_, sizeof link_, "%s/link", dir);
+
+    /* a file that is not there is made */
+    fp = vh_fopen_nofollow(conf);
+    CHECK(fp != NULL);
+    if (fp)
+    {
+        fputs("first, and long\n", fp);
+        fclose(fp);
+    }
+    slurp(conf, buf, sizeof buf);
+    CHECK_STR(buf, "first, and long\n");
+
+    /* one that is there is emptied first */
+    fp = vh_fopen_nofollow(conf);
+    CHECK(fp != NULL);
+    if (fp)
+    {
+        fputs("second\n", fp);
+        fclose(fp);
+    }
+    slurp(conf, buf, sizeof buf);
+    CHECK_STR(buf, "second\n");
+
+    /* a symbolic link to another file: refused, and the file is as it was */
+    spit(victim, "the scores\n");
+    CHECK_INT(symlink(victim, link_), 0);
+    fp = vh_fopen_nofollow(link_);
+    CHECK_PTR(fp, NULL);
+    if (fp)
+        fclose(fp);
+    slurp(victim, buf, sizeof buf);
+    CHECK_STR(buf, "the scores\n");
+    unlink(link_);
+
+    /* a link to nothing: no file is made where it points */
+    CHECK_INT(unlink(victim), 0);
+    CHECK_INT(symlink(victim, link_), 0);
+    fp = vh_fopen_nofollow(link_);
+    CHECK_PTR(fp, NULL);
+    if (fp)
+        fclose(fp);
+    CHECK_INT(access(victim, F_OK), -1);
+    unlink(link_);
+
+    /* a second name of another file: refused, too */
+    spit(victim, "the scores\n");
+    CHECK_INT(link(victim, link_), 0);
+    fp = vh_fopen_nofollow(link_);
+    CHECK_PTR(fp, NULL);
+    if (fp)
+        fclose(fp);
+    slurp(victim, buf, sizeof buf);
+    CHECK_STR(buf, "the scores\n");
+    unlink(link_);
+
+    /* and a directory */
+    fp = vh_fopen_nofollow(dir);
+    CHECK_PTR(fp, NULL);
+    if (fp)
+        fclose(fp);
+
+    unlink(victim);
+    unlink(conf);
+    rmdir(dir);
 }
 
 
@@ -895,6 +1169,14 @@ int main(void)
     RUN(test_centred);
     RUN(test_clamp_window_size);
     RUN(test_convert_key);
+    RUN(test_keypad_char);
+    RUN(test_key_is_modifier);
+    RUN(test_wheel_notches);
+    RUN(test_wheel_parts);
+    RUN(test_wheel_turns_back);
+    RUN(test_env_names_library);
+    RUN(test_env_drop_libraries);
+    RUN(test_fopen_nofollow);
     RUN(test_category_menu_labels);
     RUN(test_menu_text_round_trip);
     RUN(test_menu_text_single);

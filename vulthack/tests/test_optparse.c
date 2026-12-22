@@ -325,6 +325,120 @@ static void test_make_dirs(void)
 #endif
 
 
+/* one line of vulthack_sounds.conf */
+static int sound(const char *line, char *pattern, char *file)
+{
+    return vh_parse_sound_line(line, pattern, 32, file, 32);
+}
+
+static void test_sound_line(void)
+{
+    char pat[32], file[32];
+
+    CHECK_INT(sound("[You hit],SND,[hit.wav]\n", pat, file), V_EVENT_SOUND_TYPE_SND);
+    CHECK_STR(pat, "You hit");
+    CHECK_STR(file, "hit.wav");
+
+    CHECK_INT(sound("[nhfe_music_main_title],MUS,[title.ogg]", pat, file),
+              V_EVENT_SOUND_TYPE_MUS);
+    CHECK_STR(pat, "nhfe_music_main_title");
+    CHECK_STR(file, "title.ogg");
+
+    CHECK_INT(sound("[a],RSNG,[b]\r\n", pat, file), V_EVENT_SOUND_TYPE_RANDOM_SONG);
+    CHECK_INT(sound("[a],CDAU,[3]\n", pat, file), V_EVENT_SOUND_TYPE_CD_AUDIO);
+    CHECK_STR(file, "3");
+    CHECK_INT(sound("[a],NONE,[]\n", pat, file), V_EVENT_SOUND_TYPE_NONE);
+    CHECK_STR(pat, "a");
+    CHECK_STR(file, "");
+
+    /* the text of a message can have brackets and commas of its own */
+    CHECK_INT(sound("[a [b], c],SND,[d.wav] % loud\n", pat, file), V_EVENT_SOUND_TYPE_SND);
+    CHECK_STR(pat, "a [b], c");
+    CHECK_STR(file, "d.wav");
+
+    /* comments and empty lines */
+    CHECK_INT(sound("% [a],SND,[b]\n", pat, file), -1);
+    CHECK_INT(sound("\n", pat, file), -1);
+    CHECK_INT(sound("\r\n", pat, file), -1);
+    CHECK_INT(sound("", pat, file), -1);
+    CHECK_INT(sound("[a],OGG,[b]\n", pat, file), -1);
+}
+
+
+/* lines that are not in order are skipped, and nothing is written past
+ * the ends of pattern and file: the sanitizers watch for that */
+static void test_sound_line_malformed(void)
+{
+    char pat[32], file[32];
+    char line[128];
+
+    /* starts with the mark: there is no text before it */
+    CHECK_INT(sound("],SND,[file.wav]\n", pat, file), -1);
+    /* no closing bracket */
+    CHECK_INT(sound("[x],SND,[file.wav\n", pat, file), -1);
+    CHECK_INT(sound("[x],SND,[", pat, file), -1);
+    CHECK_INT(sound("[x],RSNG,[", pat, file), -1);
+    /* no opening bracket */
+    CHECK_INT(sound("x],SND,[file.wav]\n", pat, file), -1);
+
+    /* the longest that fit ... */
+    memset(line, 0, sizeof line);
+    line[0] = '[';
+    memset(line + 1, 'p', 31);
+    strcat(line, "],SND,[f]");
+    CHECK_INT(sound(line, pat, file), V_EVENT_SOUND_TYPE_SND);
+    CHECK_INT(strlen(pat), 31);
+
+    strcpy(line, "[p],SND,[");
+    memset(line + strlen(line), 'f', 31);
+    strcat(line, "]");
+    CHECK_INT(sound(line, pat, file), V_EVENT_SOUND_TYPE_SND);
+    CHECK_INT(strlen(file), 31);
+
+    /* ... and one more than that */
+    memset(line, 0, sizeof line);
+    line[0] = '[';
+    memset(line + 1, 'p', 32);
+    strcat(line, "],SND,[f]");
+    CHECK_INT(sound(line, pat, file), -1);
+
+    strcpy(line, "[p],SND,[");
+    memset(line + strlen(line), 'f', 32);
+    strcat(line, "]");
+    CHECK_INT(sound(line, pat, file), -1);
+}
+
+
+/* every line of the file the game comes with that names a sound is read */
+static void test_sound_shipped_config(void)
+{
+    FILE *fp = fopen("../gamedata/config/vulthack_sounds.conf", "r");
+    char line[1024], pat[1024], file[1024];
+    int sounds = 0, read = 0;
+
+    CHECK(fp != NULL);
+    if (!fp)
+        return;
+
+    while (fgets(line, sizeof line, fp))
+    {
+        if (strstr(line, "],SND,[") || strstr(line, "],MUS,[") ||
+            strstr(line, "],RSNG,[") || strstr(line, "],CDAU,[") ||
+            strstr(line, "],NONE,["))
+        {
+            if (line[0] != '%')
+                sounds++;
+        }
+        if (vh_parse_sound_line(line, pat, sizeof pat, file, sizeof file) >= 0)
+            read++;
+    }
+    fclose(fp);
+
+    CHECK(sounds > 0);
+    CHECK_INT(read, sounds);
+}
+
+
 int main(void)
 {
     RUN(test_defaults);
@@ -336,6 +450,9 @@ int main(void)
     RUN(test_macros);
     RUN(test_sanitize);
     RUN(test_long_line);
+    RUN(test_sound_line);
+    RUN(test_sound_line_malformed);
+    RUN(test_sound_shipped_config);
 #ifndef WIN32
     RUN(test_userdir);
     RUN(test_make_dirs);

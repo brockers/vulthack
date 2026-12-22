@@ -235,3 +235,65 @@ int vh_make_dirs(const char *path)
 
     return stat(path, &statbuf) == 0 && S_ISDIR(statbuf.st_mode);
 }
+
+
+/* Take apart one line of vulthack_sounds.conf:
+ *
+ *     [text of a message],SND,[file.wav]
+ *
+ * with SND, MUS, RSNG, CDAU or NONE in the middle.  The text goes to
+ * pattern and the file's name to file, which hold patsize and filesize
+ * characters.  Returns the sound type (V_EVENT_SOUND_TYPE_*), or -1 for a
+ * line that is a comment, is empty, lacks one of the parts or has one
+ * that is too long; pattern and file are then not to be used. */
+int vh_parse_sound_line(const char *line, char *pattern, size_t patsize,
+                        char *file, size_t filesize)
+{
+    static const struct {
+        const char *mark;
+        int type;
+    } types[] = {
+        { "],SND,[",  V_EVENT_SOUND_TYPE_SND },
+        { "],MUS,[",  V_EVENT_SOUND_TYPE_MUS },
+        { "],RSNG,[", V_EVENT_SOUND_TYPE_RANDOM_SONG },
+        { "],CDAU,[", V_EVENT_SOUND_TYPE_CD_AUDIO },
+        { "],NONE,[", V_EVENT_SOUND_TYPE_NONE }
+    };
+    const char *mark = NULL, *name, *end;
+    size_t i, len;
+    int type = -1;
+
+    if (line[0] != '[')
+        /* a comment, an empty line, or nothing we know */
+        return -1;
+
+    for (i = 0; i < sizeof types / sizeof types[0] && !mark; i++)
+    {
+        mark = strstr(line, types[i].mark);
+        if (mark)
+        {
+            type = types[i].type;
+            name = mark + strlen(types[i].mark);
+        }
+    }
+    if (!mark)
+        return -1;
+
+    /* the text between the first '[' and the mark */
+    len = mark - (line + 1);
+    if (len >= patsize)
+        return -1;
+    memcpy(pattern, line + 1, len);
+    pattern[len] = '\0';
+
+    end = strchr(name, ']');
+    if (!end)
+        return -1;
+    len = end - name;
+    if (len >= filesize)
+        return -1;
+    memcpy(file, name, len);
+    file[len] = '\0';
+
+    return type;
+}

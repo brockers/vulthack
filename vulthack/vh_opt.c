@@ -43,86 +43,72 @@ enum interface_opts_menu_ids {
 
 
 
+/* The player's own files are read and written as the player.  An
+ * installation for several players runs with the group that owns the score
+ * file and the saved games, and the player chooses where their config
+ * directory is: with the group's rights, a link there would get the game to
+ * read or overwrite a file the player may not touch. */
+static gid_t vh_drop_group(void)
+{
+    gid_t game_group = getegid();
+
+    if (game_group != getgid() && setegid(getgid()) != 0)
+        /* we cannot become the player: do not go on as the group */
+        vh_bail("Could not give up the game's group");
+
+    return game_group;
+}
+
+
+static void vh_restore_group(gid_t game_group)
+{
+    if (game_group != getegid() && setegid(game_group) != 0)
+        vh_bail("Could not take up the game's group again");
+}
+
+
 void vh_read_sound_config(FILE * fp)
 {
     char configline[1024];
-    char *tok, *tok2;
+    char pattern[V_MAX_FILENAME_LENGTH];
+    char name[V_MAX_FILENAME_LENGTH];
+    vh_event_sound *sound;
     int soundtype;
 
     while (fgets(configline, sizeof(configline), fp))
     {
-        if ((configline[0] == '%') || (configline[0] == '\0') ||
-            (configline[0] == 10) || (configline[0] == 13))
-            /* comment or empty line */
+        /* comments, empty lines and lines that are not in order are skipped */
+        soundtype = vh_parse_sound_line(configline, pattern, sizeof pattern,
+                                        name, sizeof name);
+        if (soundtype < 0)
             continue;
 
-
-        /* Check for sound type */
-
-        soundtype = -1;
-        if ((tok = strstr(configline, "],SND,[")) != NULL) /* sound found */
-            soundtype = V_EVENT_SOUND_TYPE_SND;
-        else if ((tok = strstr(configline, "],MUS,[")) != NULL) /* music found */      
-            soundtype = V_EVENT_SOUND_TYPE_MUS;
-        else if ((tok = strstr(configline, "],RSNG,[")) != NULL) /* Random song file found */
-            soundtype = V_EVENT_SOUND_TYPE_RANDOM_SONG;
-        else if ((tok = strstr(configline, "],CDAU,[")) != NULL) /* CD audio track found */
-            soundtype = V_EVENT_SOUND_TYPE_CD_AUDIO;
-        else if ((tok = strstr(configline, "],NONE,[")) != NULL) /* NONE placeholder found */
-            soundtype = V_EVENT_SOUND_TYPE_NONE;
-        else
-            /* invalid sound type */
-            continue;
-
+        sound = malloc(sizeof(vh_event_sound));
+        sound->soundtype = soundtype;
 
         vh_n_event_sounds++;
         vh_event_sounds = realloc(vh_event_sounds,
                                 vh_n_event_sounds * sizeof(vh_event_sound *));
-        vh_event_sounds[vh_n_event_sounds-1] = malloc(sizeof(vh_event_sound));
-        (vh_event_sounds[vh_n_event_sounds-1])->filename = 
-                                                    malloc(V_MAX_FILENAME_LENGTH*sizeof(char));
-
-        (vh_event_sounds[vh_n_event_sounds-1])->searchpattern = 
-                                                    malloc(V_MAX_FILENAME_LENGTH*sizeof(char));
-        memcpy((vh_event_sounds[vh_n_event_sounds-1])->searchpattern,
-                configline+1, tok-configline-1);
-        (vh_event_sounds[vh_n_event_sounds-1])->searchpattern[tok-configline-1] = '\0';
+        vh_event_sounds[vh_n_event_sounds-1] = sound;
 
         /* Check for a background music event */
-        if (!strcmp((vh_event_sounds[vh_n_event_sounds-1])->searchpattern,
-                    "nhfe_music_background"))
+        if (!strcmp(pattern, "nhfe_music_background"))
         {
             vh_n_background_songs++;
-            free((vh_event_sounds[vh_n_event_sounds-1])->searchpattern);
-            (vh_event_sounds[vh_n_event_sounds-1])->searchpattern =
-                                                    malloc(strlen("nhfe_music_background")+4);
-            sprintf((vh_event_sounds[vh_n_event_sounds-1])->searchpattern,
-                                    "nhfe_music_background%03d", vh_n_background_songs-1);
+            sound->searchpattern = malloc(strlen("nhfe_music_background") + 16);
+            sprintf(sound->searchpattern, "nhfe_music_background%03d",
+                    vh_n_background_songs-1);
         }
-
-        if (soundtype == V_EVENT_SOUND_TYPE_SND ||
-            soundtype == V_EVENT_SOUND_TYPE_MUS)
-            tok = tok + 7;
         else
-            tok = tok + 8;
-
-        tok2 = strstr(tok, "]");
-        memcpy((vh_event_sounds[vh_n_event_sounds-1])->filename, tok, tok2-tok);
-        (vh_event_sounds[vh_n_event_sounds-1])->filename[tok2-tok] = '\0';
-
-        (vh_event_sounds[vh_n_event_sounds-1])->soundtype = soundtype;
-
+            sound->searchpattern = strdup(pattern);
 
         /* If this isn't a CD track, add path to sounds subdirectory before filename */
         if (soundtype != V_EVENT_SOUND_TYPE_CD_AUDIO)
-        {
-            char *tmp = vh_event_sounds[vh_n_event_sounds-1]->filename;
-            vh_event_sounds[vh_n_event_sounds-1]->filename =
-                    vh_make_filename(soundtype == V_EVENT_SOUND_TYPE_SND ? 
-                                                        V_SOUND_DIRECTORY : V_MUSIC_DIRECTORY,
-                                                        NULL, tmp);
-            free(tmp);
-        }
+            sound->filename = vh_make_filename(soundtype == V_EVENT_SOUND_TYPE_SND ?
+                                                   V_SOUND_DIRECTORY : V_MUSIC_DIRECTORY,
+                                               NULL, name);
+        else
+            sound->filename = strdup(name);
 
     } /* while (fgets(...)) */
 }
@@ -134,7 +120,8 @@ void vh_read_options(void)
     FILE *fp;
     char *filename;
     char *userdir = vh_get_userdir();
-    
+    gid_t game_group;
+
     /* start from the defaults, in case the config files leave something out */
     vh_opts_set_defaults();
 
@@ -157,7 +144,9 @@ void vh_read_options(void)
     /* user's config file */
     filename = malloc(512);
     snprintf(filename, 512, "%s%s", userdir, V_FILENAME_OPTIONS);
+    game_group = vh_drop_group();
     fp = fopen(filename, "rb");
+    vh_restore_group(game_group);
 
     if (fp)
     {
@@ -190,7 +179,9 @@ void vh_read_options(void)
     /* user's sound config file */
     filename = malloc(512);
     snprintf(filename, 512, "%s%s", userdir, V_FILENAME_SOUNDS_CONFIG);
+    game_group = vh_drop_group();
     fp = fopen(filename, "rb");
+    vh_restore_group(game_group);
 
     if (fp)
     {
@@ -210,6 +201,8 @@ void vh_write_userconfig(void)
     int i;
     FILE *fp;
 
+    gid_t game_group = vh_drop_group();
+
     dir = vh_get_userdir();
 
     /* make the directory if it is not there, and ~/.config above it */
@@ -217,14 +210,16 @@ void vh_write_userconfig(void)
     {
         printf("Could not create %s: %s\n", dir, strerror(errno));
         free(dir);
+        vh_restore_group(game_group);
         return;
     }
 
     filename = malloc(512);
     snprintf(filename, 512, "%s%s", dir, V_FILENAME_OPTIONS);
     free(dir);
-    
-    fp = fopen(filename, "wb");
+
+    fp = vh_fopen_nofollow(filename);
+    vh_restore_group(game_group);
     if (fp)
     {
         fprintf(fp, "screen_xsize=%d\n", vh_opts.width);

@@ -64,6 +64,12 @@ nethack-home: nethack/Makefile nethack/win/$(GAME)
 $(TESTDIR):
 	@mkdir $(TESTDIR)
 
+nethack-test: nethack/Makefile nethack/win/$(GAME) $(TESTDIR)
+	@echo "Test building NetHack in "$(TESTDIR)/$(GAMENETHACK)dir
+	@mkdir -p $(TESTDIR)/$(GAMENETHACK)dir
+	@$(MAKE) PREFIX=$(TESTDIR) HACKDIR=$(TESTDIR)/$(GAMENETHACK)dir SHELLDIR=$(TESTDIR) \
+	         -C nethack install >/dev/null
+
 nethack/Makefile:
 	@echo "Setup NetHack build environment ..."
 	@cd nethack/sys/unix && sh setup.sh hints/linux-vulthack >/dev/null

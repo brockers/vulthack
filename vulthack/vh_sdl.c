@@ -8,7 +8,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#ifdef __GNUC__
+#ifndef WIN32
 #include <unistd.h>
 #endif
 #include <stdarg.h>
@@ -108,6 +108,13 @@ static int vh_key_from_sdl(SDL_Keycode key)
         case SDLK_KP_7:        return VHK_KP7;
         case SDLK_KP_8:        return VHK_KP8;
         case SDLK_KP_9:        return VHK_KP9;
+        case SDLK_KP_0:        return VHK_KP0;
+        case SDLK_KP_5:        return VHK_KP5;
+        case SDLK_KP_PLUS:     return VHK_KP_PLUS;
+        case SDLK_KP_MINUS:    return VHK_KP_MINUS;
+        case SDLK_KP_MULTIPLY: return VHK_KP_MULTIPLY;
+        case SDLK_KP_DIVIDE:   return VHK_KP_DIVIDE;
+        case SDLK_KP_PERIOD:   return VHK_KP_PERIOD;
         case SDLK_KP_ENTER:    return VHK_KP_ENTER;
         case SDLK_F1:          return VHK_F1;
         case SDLK_F2:          return VHK_F2;
@@ -118,7 +125,16 @@ static int vh_key_from_sdl(SDL_Keycode key)
         case SDLK_F11:         return VHK_F11;
         case SDLK_F12:         return VHK_F12;
         case SDLK_NUMLOCKCLEAR: return VHK_NUMLOCK;
+        case SDLK_CAPSLOCK:    return VHK_CAPSLOCK;
+        case SDLK_LSHIFT:      return VHK_LSHIFT;
+        case SDLK_RSHIFT:      return VHK_RSHIFT;
+        case SDLK_LCTRL:       return VHK_LCTRL;
         case SDLK_RCTRL:       return VHK_RCTRL;
+        case SDLK_LALT:        return VHK_LALT;
+        case SDLK_RALT:        return VHK_RALT;
+        case SDLK_LGUI:        return VHK_LGUI;
+        case SDLK_RGUI:        return VHK_RGUI;
+        case SDLK_MODE:        return VHK_MODE;
         case SDLK_PRINTSCREEN: return VHK_PRINT;
         case SDLK_SYSREQ:      return VHK_SYSREQ;
         case SDLK_APPLICATION: return VHK_COMPOSE;
@@ -155,6 +171,9 @@ static void vh_keysym_from_sdl(const SDL_KeyboardEvent *in, vh_keysym *out)
     if (ch == SDLK_RETURN || ch == SDLK_TAB || ch == SDLK_BACKSPACE ||
         ch == SDLK_ESCAPE || (ch >= 0x20 && ch < 0x7f))
         out->unicode = (int) ch;
+    else
+        /* SDL has names of their own for the keys of the keypad */
+        out->unicode = vh_keypad_char(out->sym);
 }
 
 
@@ -175,6 +194,9 @@ static int vh_clip(float pos, int size)
  * itself is dealt with here, and leaves the event's type VH_NOEVENT. */
 static void vh_translate_event(SDL_Event *in, vh_input *out)
 {
+    static vh_wheel vh_wheel_state;
+    int steps;
+
     memset(out, 0, sizeof(*out));
     out->type = VH_NOEVENT;
 
@@ -232,11 +254,13 @@ static void vh_translate_event(SDL_Event *in, vh_input *out)
             break;
 
         case SDL_EVENT_MOUSE_WHEEL:
-            /* a turn of the wheel is a click of a button of its own */
-            if (in->wheel.y == 0)
+            /* a turn of the wheel by one notch is a click of a button of
+             * its own; touchpads and fine wheels report a notch in parts */
+            steps = vh_wheel_steps(&vh_wheel_state, in->wheel.y);
+            if (steps == 0)
                 break;
             out->type = VH_MOUSEBUTTONUP;
-            out->button.button = (in->wheel.y > 0) ? VH_BUTTON_WHEELUP : VH_BUTTON_WHEELDOWN;
+            out->button.button = (steps > 0) ? VH_BUTTON_WHEELUP : VH_BUTTON_WHEELDOWN;
             out->button.x = vh_clip(in->wheel.mouse_x, vh_screen->w);
             out->button.y = vh_clip(in->wheel.mouse_y, vh_screen->h);
             break;
@@ -596,6 +620,16 @@ static void vh_handle_global_event(vh_input * event)
 
 void vh_enter_graphics_mode()
 {
+#ifndef WIN32
+    /* An installation for several players runs with the group that owns
+     * the score file and the saved games.  SDL loads any library that
+     * certain variables name, which would let a player run code of their
+     * own with that group.  This is the first use of SDL, and SDL looks at
+     * the variables at its first use. */
+    if (getgid() != getegid() || getuid() != geteuid())
+        vh_env_drop_libraries();
+#endif
+
     if (!SDL_Init(SDL_INIT_VIDEO))
     {
         vh_sdl_error(__FILE__, __LINE__, "Could not initialize SDL");

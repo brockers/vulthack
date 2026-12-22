@@ -12,6 +12,7 @@
  */
 
 #include <stddef.h>
+#include <stdio.h>
 
 #include "vh_types.h"
 #include "vh_input.h"
@@ -88,5 +89,20 @@ extern int vh_travel_should_stop(vh_travel_watch *watch, int travelling,
 
 extern int vh_clamp_window_size(int *width, int *height);
 extern int vh_convert_key(const vh_keysym *keysym, int *numpad);
+extern int vh_key_is_modifier(int sym);
+extern int vh_keypad_char(int sym);
+
+/* the part of a notch the mouse wheel has been turned and not yet used */
+typedef struct {
+    float rest;
+} vh_wheel;
+
+extern int vh_wheel_steps(vh_wheel *wheel, float amount);
+
+extern int vh_env_names_library(const char *name);
+#ifndef WIN32
+extern int vh_env_drop_libraries(void);
+#endif
+extern FILE *vh_fopen_nofollow(const char *path);
 
 #endif

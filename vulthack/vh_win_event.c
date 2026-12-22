@@ -1404,7 +1404,7 @@ int vh_eventh_dropdown(struct window* handler, struct window* target,
         struct window * button;
 
         /* shift on its own is the start of a capital letter */
-        if (event->key.keysym.sym >= VHK_NUMLOCK && event->key.keysym.sym <= VHK_COMPOSE)
+        if (vh_key_is_modifier(event->key.keysym.sym))
             return V_EVENT_HANDLED_NOREDRAW;
 
         /* entries can have a key of their own */
@@ -1597,9 +1597,12 @@ int vh_inventory_context_menu(struct window * target)
                 return V_EVENT_HANDLED_FINAL;
 
             case V_INVACTION_NAME:
-                vh_eventstack_add(target->menu_id, -1, -1, V_RESPOND_ANY);
-                vh_eventstack_add('n', -1,-1, V_RESPOND_ANY);
-                vh_eventstack_add(META('n'), -1, -1, V_RESPOND_POSKEY);
+                /* the naming command offers a menu of things to name; queue
+                 * it with the choice already made ('o', a type of object)
+                 * and the item it then asks for, as for Remove above */
+                cmdq_add_ec(CQ_CANNED, docallcmd);
+                cmdq_add_key(CQ_CANNED, 'o');
+                cmdq_add_key(CQ_CANNED, target->pd.obj->invlet);
                 return V_EVENT_HANDLED_FINAL;
 
             case V_INVACTION_DROP:  key = 'd'; break;

@@ -8,7 +8,16 @@
  * tests in tests/.
  */
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <errno.h>
+#ifndef WIN32
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/types.h>
+#include <sys/stat.h>
+#endif
 
 #include "vh_util.h"
 
@@ -497,7 +506,9 @@ int vh_convert_key(const vh_keysym *keysym, int *numpad)
     if (ctrl && (ch == 'z' || ch == 'Z'))
         return 0;
 
-    if (ch >= 'A' && ch <= 'Z' && (ctrl || alt))
+    /* ctrl+D is ctrl+d.  Not so with alt: the game has M-o and M-O, and
+     * they are different commands */
+    if (ch >= 'A' && ch <= 'Z' && ctrl)
         ch += 'a' - 'A';
 
     if (ctrl && ch >= 'a' && ch < 'z')
@@ -508,6 +519,9 @@ int vh_convert_key(const vh_keysym *keysym, int *numpad)
         return ch & 0x1f;
 
     if (alt && ch >= 'a' && ch <= 'z')
+        return 0x80 | (shift ? ch + ('A' - 'a') : ch);
+
+    if (alt && ch >= 'A' && ch <= 'Z')
         return 0x80 | ch;
 
     if (ch >= 'a' && ch <= 'z') {
@@ -535,9 +549,171 @@ int vh_convert_key(const vh_keysym *keysym, int *numpad)
         default: break;
     }
 
+    /* the rest of the keypad: its 5 and 0, and the signs */
+    if (!ch)
+        ch = vh_keypad_char(keysym->sym);
+
     /* high-bit characters are not useable */
     if (ch > 0 && ch < 0x7e)
         return ch;
 
     return 0;
+}
+
+
+/* Is this a key that is held down or switched on for the sake of other
+ * keys, such as shift, and so types nothing itself?  The keys that take a
+ * picture of the screen count as well: they are not an answer to anything
+ * either. */
+int vh_key_is_modifier(int sym)
+{
+    return sym >= VHK_NUMLOCK && sym <= VHK_COMPOSE;
+}
+
+
+/* the character a key of the keypad stands for, or 0 for any other key */
+int vh_keypad_char(int sym)
+{
+    switch (sym)
+    {
+        case VHK_KP0: return '0';
+        case VHK_KP1: return '1';
+        case VHK_KP2: return '2';
+        case VHK_KP3: return '3';
+        case VHK_KP4: return '4';
+        case VHK_KP5: return '5';
+        case VHK_KP6: return '6';
+        case VHK_KP7: return '7';
+        case VHK_KP8: return '8';
+        case VHK_KP9: return '9';
+        case VHK_KP_PLUS:     return '+';
+        case VHK_KP_MINUS:    return '-';
+        case VHK_KP_MULTIPLY: return '*';
+        case VHK_KP_DIVIDE:   return '/';
+        case VHK_KP_PERIOD:   return '.';
+        default: return 0;
+    }
+}
+
+
+/* The mouse wheel was turned by amount, where 1 is one notch; a touchpad
+ * or a fine wheel reports many small parts of a notch instead.  Returns how
+ * many whole notches that makes together with what was left over before:
+ * above 0 for up, below for down, and mostly 0 for a small amount.  What is
+ * left over now is kept in *wheel for the next call, unless the direction
+ * changes: then it is forgotten. */
+int vh_wheel_steps(vh_wheel *wheel, float amount)
+{
+    int steps;
+
+    if (amount == 0)
+        return 0;
+
+    if ((amount > 0) != (wheel->rest > 0))
+        wheel->rest = 0;
+
+    wheel->rest += amount;
+
+    /* ten times a tenth is to be a whole, whatever the rounding says */
+    steps = (int) (wheel->rest + (wheel->rest > 0 ? 0.001f : -0.001f));
+    wheel->rest -= steps;
+
+    return steps;
+}
+
+
+/* Does the environment variable of this name tell SDL which library to
+ * load?  SDL3_DYNAMIC_API replaces all of SDL by the library it names; the
+ * others (SDL_OPENGL_LIBRARY, SDL_EGL_LIBRARY, SDL_VULKAN_LIBRARY, ...) name
+ * a library for one purpose.  name ends at its end or at a '='. */
+int vh_env_names_library(const char *name)
+{
+    size_t len = strcspn(name, "=");
+    static const char api[] = "DYNAMIC_API";
+    static const char lib[] = "_LIBRARY";
+    size_t i;
+
+    if (len < 3 || strncmp(name, "SDL", 3) != 0)
+        return 0;
+
+    if (len >= sizeof lib - 1 &&
+        !strncmp(name + len - (sizeof lib - 1), lib, sizeof lib - 1))
+        return 1;
+
+    for (i = 3; i + sizeof api - 1 <= len; i++)
+        if (!strncmp(name + i, api, sizeof api - 1))
+            return 1;
+
+    return 0;
+}
+
+
+#ifndef WIN32
+extern char **environ;
+
+/* take every such variable out of the environment; returns how many */
+int vh_env_drop_libraries(void)
+{
+    char name[256];
+    int dropped = 0;
+    int i;
+
+    for (i = 0; environ && environ[i]; i++)
+    {
+        size_t len = strcspn(environ[i], "=");
+
+        if (len == 0 || len >= sizeof name || !vh_env_names_library(environ[i]))
+            continue;
+
+        memcpy(name, environ[i], len);
+        name[len] = '\0';
+        if (unsetenv(name) != 0)
+            continue;
+
+        /* the list has changed under us: start again */
+        dropped++;
+        i = -1;
+    }
+
+    return dropped;
+}
+#endif
+
+
+/* Open a file of the player's own for writing, emptied, as fopen(path, "w")
+ * does, but only if it is an ordinary file with one name: not through a
+ * symbolic link, which could lead to a file the player may not write but
+ * the game may, and not a second name of such a file.  Returns NULL if it
+ * will not or cannot; errno says why. */
+FILE *vh_fopen_nofollow(const char *path)
+{
+#ifdef WIN32
+    return fopen(path, "wb");
+#else
+    struct stat st;
+    FILE *fp;
+    int fd = open(path, O_WRONLY | O_CREAT | O_NOFOLLOW, 0666);
+
+    if (fd < 0)
+        return NULL;
+
+    /* look before emptying it */
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink != 1)
+    {
+        close(fd);
+        errno = EPERM;
+        return NULL;
+    }
+
+    if (ftruncate(fd, 0) != 0 || !(fp = fdopen(fd, "w")))
+    {
+        int err = errno;
+
+        close(fd);
+        errno = err;
+        return NULL;
+    }
+
+    return fp;
+#endif
 }

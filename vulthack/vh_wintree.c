@@ -134,6 +134,11 @@ void vh_wintree_unlink(struct window * win)
     /* the root window has no parent */
     if (win->parent)
     {
+        /* a list remembers the row that was toggled last; it must not go
+         * on pointing at one that is about to be freed */
+        if (win->parent->pd.ow_lasttoggled == win)
+            win->parent->pd.ow_lasttoggled = NULL;
+
         if (win->parent->first_child == win)
             win->parent->first_child = win->sib_next;
 

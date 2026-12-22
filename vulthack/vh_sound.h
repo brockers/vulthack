@@ -11,14 +11,8 @@
 #define V_MAX_CACHED_SOUNDS 40
 
 
-/* Event sound types */
-enum vh_event_sound {
-    V_EVENT_SOUND_TYPE_NONE = 0,
-    V_EVENT_SOUND_TYPE_SND,
-    V_EVENT_SOUND_TYPE_MUS,
-    V_EVENT_SOUND_TYPE_RANDOM_SONG,
-    V_EVENT_SOUND_TYPE_CD_AUDIO,
-};
+/* the event sound types (V_EVENT_SOUND_TYPE_*) are in vh_opt.h */
+#include "vh_opt.h"
 
 
 typedef struct {
