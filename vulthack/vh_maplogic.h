@@ -286,6 +286,15 @@ extern int vh_level_floor_pass(const vh_level_info *info, const vh_level_tiles *
 extern int vh_level_upper_pass(const vh_level_tiles *tiles, const vh_mapview *map,
                                int x, int y, unsigned int pet_attr, vh_draw_op *ops);
 
+/* a room of the level: its corners, both included */
+typedef struct {
+    int lx, ly, hx, hy;
+} vh_room;
+
+extern void vh_level_decorate(const vh_level_tiles *tiles, const vh_mapview *map,
+                              const vh_room *rooms, int nroom,
+                              int num_decors, int decorate);
+
 
 /* ---- the minimap ---- */
 

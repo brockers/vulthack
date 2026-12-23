@@ -1319,6 +1319,182 @@ static void test_upper_pass_walls(void)
 
 
 /************************************************************
+ * rooms, carpets and murals
+ ************************************************************/
+
+#define DECO(style, piece) ((((style) + 1) << 4) + (piece))
+
+/* the number of squares with a decoration on them */
+static int deco_count(void)
+{
+    int x, y, n = 0;
+
+    for (y = 0; y < MH; y++)
+        for (x = 0; x < MW; x++)
+            if (map.deco[y][x])
+                n++;
+    return n;
+}
+
+/* rooms on the heap, so that a read past the last one is caught */
+static vh_room *make_rooms(const vh_room *from, int n)
+{
+    vh_room *rooms = malloc(n * sizeof(vh_room));
+
+    memcpy(rooms, from, n * sizeof(vh_room));
+    return rooms;
+}
+
+
+static void test_decorate_numbers_rooms(void)
+{
+    static const vh_room two[2] = { { 1, 1, 4, 3 }, { 6, 2, 10, 7 } };
+    vh_room *rooms = make_rooms(two, 2);
+    int x, y;
+
+    fresh_level();
+    /* left over from the level before */
+    map.room[0][0] = 7;
+    map.room[8][11] = 7;
+    map.deco[8][11] = DECO(V_FLOOR_MURAL, 1);
+
+    vh_level_decorate(&ltiles, &map, rooms, 2, 0, 1);
+
+    for (y = 0; y < MH; y++)
+        for (x = 0; x < MW; x++)
+        {
+            int want = 0;
+            if (x >= 1 && x <= 4 && y >= 1 && y <= 3)
+                want = 1;
+            if (x >= 6 && x <= 10 && y >= 2 && y <= 7)
+                want = 2;
+            CHECK_INT(map.room[y][x], want);
+        }
+    CHECK_INT(deco_count(), 0);
+
+    /* a level without rooms: what the last level had is cleared too */
+    map.deco[4][4] = DECO(V_FLOOR_CARPET, 0);
+    vh_level_decorate(&ltiles, &map, rooms, 0, 10, 1);
+    CHECK_INT(map.room[2][2], 0);
+    CHECK_INT(map.room[5][8], 0);
+    CHECK_INT(deco_count(), 0);
+
+    free(rooms);
+    done_level();
+}
+
+
+static void test_decorate_centres(void)
+{
+    static const vh_room one[1] = { { 1, 1, 7, 5 } };
+    vh_room *rooms = make_rooms(one, 1);
+    int j, k;
+
+    fresh_level();
+    vh_level_decorate(&ltiles, &map, rooms, 1, 1, 1);
+
+    /* the first room gets a carpet, here 3 by 2, in the middle of its
+     * 7 by 5 squares */
+    CHECK_INT(deco_count(), 6);
+    for (j = 0; j < 2; j++)
+        for (k = 0; k < 3; k++)
+            CHECK_INT(map.deco[2 + j][3 + k], DECO(V_FLOOR_CARPET, j*3 + k));
+
+    /* a second one goes below the first, and no third fits */
+    vh_level_decorate(&ltiles, &map, rooms, 1, 2, 1);
+    CHECK_INT(deco_count(), 12);
+    for (j = 0; j < 4; j++)
+        for (k = 0; k < 3; k++)
+            CHECK_INT(map.deco[1 + j][3 + k], DECO(V_FLOOR_CARPET, (j % 2)*3 + k));
+
+    vh_level_decorate(&ltiles, &map, rooms, 1, 10, 1);
+    CHECK_INT(deco_count(), 12);
+    CHECK_INT(map.deco[1][3], DECO(V_FLOOR_CARPET, 0));
+    CHECK_INT(map.deco[5][3], 0);
+
+    /* not on the Rogue level or in the Mines, but the room is numbered */
+    vh_level_decorate(&ltiles, &map, rooms, 1, 10, 0);
+    CHECK_INT(deco_count(), 0);
+    CHECK_INT(map.room[3][4], 1);
+
+    free(rooms);
+    done_level();
+}
+
+
+static void test_decorate_small_rooms(void)
+{
+    /* too narrow for a carpet; just big enough; off the map; inside out */
+    static const vh_room small[1] = { { 1, 1, 2, 5 } };
+    static const vh_room exact[1] = { { 9, 7, 11, 8 } };
+    static const vh_room bad[2] = { { 9, 7, 12, 9 }, { 5, 5, -1, 5 } };
+    vh_room *rooms;
+
+    fresh_level();
+
+    rooms = make_rooms(small, 1);
+    vh_level_decorate(&ltiles, &map, rooms, 1, 10, 1);
+    CHECK_INT(deco_count(), 0);
+    free(rooms);
+
+    rooms = make_rooms(exact, 1);
+    vh_level_decorate(&ltiles, &map, rooms, 1, 10, 1);
+    CHECK_INT(deco_count(), 6);
+    CHECK_INT(map.deco[7][9], DECO(V_FLOOR_CARPET, 0));
+    CHECK_INT(map.deco[8][11], DECO(V_FLOOR_CARPET, 5));
+    free(rooms);
+
+    rooms = make_rooms(bad, 2);
+    vh_level_decorate(&ltiles, &map, rooms, 2, 10, 1);
+    CHECK_INT(deco_count(), 0);
+    CHECK_INT(map.room[7][9], 0);
+    CHECK_INT(map.room[5][5], 0);
+    free(rooms);
+
+    done_level();
+}
+
+
+static void test_decorate_spreads(void)
+{
+    /* each room fits exactly one decoration of its style */
+    static const vh_room five[5] = {
+        { 1, 0, 3, 1 }, { 5, 0, 6, 1 }, { 8, 0, 9, 1 },
+        { 1, 3, 3, 4 }, { 5, 3, 6, 4 }
+    };
+    vh_room *rooms = make_rooms(five, 5);
+
+    fresh_level();
+
+    /* three rooms: the first, then five further on round the list */
+    vh_level_decorate(&ltiles, &map, rooms, 3, 2, 1);
+    CHECK_INT(map.deco[0][1], DECO(V_FLOOR_CARPET, 0));
+    CHECK_INT(map.deco[0][5], 0);
+    CHECK_INT(map.deco[0][8], DECO(V_FLOOR_MURAL2, 0));
+    vh_level_decorate(&ltiles, &map, rooms, 3, 3, 1);
+    CHECK_INT(map.deco[0][5], DECO(V_FLOOR_MURAL, 0));
+    CHECK_INT(map.deco[1][6], DECO(V_FLOOR_MURAL, 3));
+
+    /* five rooms: a step of five would come back to the same room, so
+     * it is one further on each time, and never past the last room */
+    vh_level_decorate(&ltiles, &map, rooms, 5, 5, 1);
+    CHECK_INT(map.deco[0][1], DECO(V_FLOOR_CARPET, 0));
+    CHECK_INT(map.deco[0][5], DECO(V_FLOOR_MURAL, 0));
+    CHECK_INT(map.deco[0][8], DECO(V_FLOOR_MURAL2, 0));
+    CHECK_INT(map.deco[3][1], DECO(V_FLOOR_CARPET, 0));
+    CHECK_INT(map.deco[3][5], DECO(V_FLOOR_MURAL, 0));
+    CHECK_INT(deco_count(), 6 + 4 + 4 + 6 + 4);
+
+    /* more decorations than fit change nothing */
+    vh_level_decorate(&ltiles, &map, rooms, 5, 40, 1);
+    CHECK_INT(deco_count(), 6 + 4 + 4 + 6 + 4);
+
+    free(rooms);
+    done_level();
+}
+
+
+/************************************************************
  * the minimap
  ************************************************************/
 
@@ -1502,6 +1678,11 @@ int main(void)
     RUN(test_floor_pass_walls);
     RUN(test_upper_pass);
     RUN(test_upper_pass_walls);
+
+    RUN(test_decorate_numbers_rooms);
+    RUN(test_decorate_centres);
+    RUN(test_decorate_small_rooms);
+    RUN(test_decorate_spreads);
 
     RUN(test_minimap_ground);
     RUN(test_minimap_creatures);

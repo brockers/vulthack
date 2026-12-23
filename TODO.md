@@ -59,10 +59,9 @@ returns the decision as data and another draws it.
     needs care: a changed floor changes the walls of its neighbours.
   - It goes over a triangle of squares that reaches well beyond the top
     right corner of the window (`vh_level_view_range`).
-  - `vh_init_floor_decors`, which places carpets and murals, still reads
-    the game's rooms directly.  It would move with a list of rooms as
-    its argument.  It reads one room past the last when its counter
-    lands on the number of rooms (`roomno > svn.nroom`).
+- `vh_init_floor_decors` is done.  It hands the game's rooms to
+  `vh_level_decorate` in `vh_maplogic.c`, which numbers them and lays
+  out the carpets and murals.
 - `vh_draw_minimap` is done.  `vh_maplogic.c` says what a square is
   shown as (`vh_minimap_sym`) and where (`vh_minimap_pos`);
   `vh_draw_minimap` sets the pixels.

@@ -459,13 +459,16 @@ int vh_draw_level(struct window * win)
     
     unsigned long startticks = SDL_GetTicks();
 
+    static int cur_dnum = -1;
     static int cur_dlevel = -1;
     static int prev_cx = -1;
     static int prev_cy = -1;
 
-    if (cur_dlevel != u.uz.dlevel)
+    /* a level in another branch may have the same number */
+    if (cur_dnum != u.uz.dnum || cur_dlevel != u.uz.dlevel)
     {
         vh_init_floor_decors(10);
+        cur_dnum = u.uz.dnum;
         cur_dlevel = u.uz.dlevel;
     }
 
@@ -1134,130 +1137,35 @@ static void vh_clear_floor_edges(int y, int x)
  * 4) Computing map data
  *****************************************************************************/
 
+/* Number the rooms of the level and lay out its carpets and murals.  Where
+ * they go is worked out in vh_maplogic.c. */
 static void vh_init_floor_decors(int num_decors)
 {
-    int i, j, k;
-    int lx, ly;
-
-    if (!svn.nroom)
-        return; /* the level doesn't have distinct rooms, so do nothing */
-
-    /* after putting a decor in room roomno, we calculate (roomno + 5) modulo svn.nroom.
-     * (svn.nroom is the global containing the number of rooms on the level) */
-    int roomno = 0;
-    /* when roomno wraps we also add wrapadd, to ensure that a different bunch of rooms gets the next few decorations
-     * this will distibute decorations seemingly at random but repeatably throughout the level
-     * (rooms are sorted from left to right, so a step of 1 would leave most decorations on the left side)*/
-    int wrapadd = (svn.nroom % 5) ? 0 : 1;
-
-    /* if placing a decor fails, try at most retries other rooms */
-    int retries;
-
-    /* did we manage to place the deco?  */
-    int placed;
-
-    int old_deco, old_deco2;
-    int deco_height;
-    int deco_width;
-    int xoffset, yoffset;
-
-    int current_deco = V_FLOOR_CARPET;
-
-    /* reset the room indices and map decor arrays */
-    for (i = 0; i < V_MAP_HEIGHT; i++)
-    {
-        memset(vh_room_indices[i], 0, V_MAP_WIDTH);
-        memset(vh_map_deco[i], 0, V_MAP_WIDTH);
-    }
-
-    /* init room indices */
-    for (i = 0; i < svn.nroom; i++)
-        for (j = svr.rooms[i].ly; j <= svr.rooms[i].hy; j++)
-            memset(&vh_room_indices[j][svr.rooms[i].lx], (i+1), (svr.rooms[i].hx-svr.rooms[i].lx+1));
-
-    /* do no more if we're on the rogue level or in the mines, because decors there look dumb */
-#ifdef REINCARNATION
-    if (Is_rogue_level(&u.uz))
-        return;
-#endif
+    static vh_room rooms[MAXNROFROOMS + 1];
+    vh_mapview map;
+    vh_level_info info;
+    vh_level_tiles tiles;
     s_level * lev;
+    int i, decorate = 1;
+
+    vh_level_ask(&map, &info, &tiles);
+
+    for (i = 0; i < svn.nroom && i < MAXNROFROOMS; i++)
+    {
+        rooms[i].lx = svr.rooms[i].lx;
+        rooms[i].ly = svr.rooms[i].ly;
+        rooms[i].hx = svr.rooms[i].hx;
+        rooms[i].hy = svr.rooms[i].hy;
+    }
+
+    /* no decorations on the rogue level or in the mines, except in the
+     * town: they look dumb there */
+    if (info.rogue)
+        decorate = 0;
     if (In_mines(&u.uz) && ((lev = Is_special(&u.uz)) == 0 || !lev->flags.town))
-        return;
+        decorate = 0;
 
-    for (i = 0; i < num_decors; i++)
-    {
-        retries = svn.nroom;
-        placed = 0;
-        switch (roomno % 3)
-        {
-            case 0: current_deco = V_FLOOR_CARPET; break;
-            case 1: current_deco = V_FLOOR_MURAL; break;
-            case 2: current_deco = V_FLOOR_MURAL2; break;
-        }
-
-        deco_width = floorstyles[current_deco].x;
-        deco_height = floorstyles[current_deco].y;
-
-        while (retries-- && !placed)
-        {
-            lx = svr.rooms[roomno].lx;
-            ly = svr.rooms[roomno].ly;
-            while (ly <= svr.rooms[roomno].hy && (old_deco = (vh_map_deco[ly][lx] >> 4)) != 0)
-            {
-                while (lx <= svr.rooms[roomno].hx && (old_deco2 = (vh_map_deco[ly][lx] >> 4)) != 0)
-                    lx += floorstyles[old_deco2-1].x;
-                ly += floorstyles[old_deco-1].y;
-                lx = svr.rooms[roomno].lx;
-            }
-
-            if ((svr.rooms[roomno].hx - lx + 1) >= deco_width &&
-                (svr.rooms[roomno].hy - ly + 1) >= deco_height)
-            {
-                placed = 1;
-                for (j=0; j<deco_height; j++)
-                    for (k=0; k<deco_width;k++)
-                        vh_map_deco[ly+j][lx+k] = ((current_deco+1) << 4) + (j*deco_width+k);
-            }
-        }
-
-        if (!retries && !placed)
-            /* placing this one failed, so trying to place others is futile  */
-            break;
-
-        roomno += 5;
-        if (roomno > svn.nroom)
-            roomno = (roomno % svn.nroom) + wrapadd;
-    }
-
-    /* centre the decorations in the rooms, as the previous code always plces them in the top corner*/
-    for (i = 0; i < svn.nroom; i++)
-    {
-        lx = svr.rooms[i].lx;
-        ly = svr.rooms[i].ly;
-
-        while (vh_map_deco[ly][lx] != 0 && lx <= svr.rooms[i].hx)
-            lx++;
-
-        deco_width = lx - svr.rooms[i].lx;
-        lx = svr.rooms[i].lx;
-
-        while (vh_map_deco[ly][lx] != 0 && ly <= svr.rooms[i].hy)
-            ly++;
-
-        deco_height = ly - svr.rooms[i].ly;
-        xoffset = (int)((svr.rooms[i].lx + svr.rooms[i].hx + 1)/2.0 - deco_width/2.0);
-        yoffset = (int)((svr.rooms[i].ly + svr.rooms[i].hy + 1)/2.0 - deco_height/2.0);
-
-        for (j = deco_height-1; j >= 0; j--)
-            for (k = deco_width-1; k >= 0; k--)
-                vh_map_deco[yoffset + j][xoffset + k] = vh_map_deco[svr.rooms[i].ly + j][svr.rooms[i].lx + k];
-
-        for (j = svr.rooms[i].ly; j < yoffset; j++)
-            memset(&vh_map_deco[j][svr.rooms[i].lx], 0, (svr.rooms[i].hx-svr.rooms[i].lx+1));
-
-        for (j = svr.rooms[i].ly; j <= svr.rooms[i].hy; j++)
-            memset(&vh_map_deco[j][svr.rooms[i].lx], 0, (xoffset - svr.rooms[i].lx));
-    }
+    vh_level_decorate(&tiles, &map, rooms, i, num_decors, decorate);
 }
 
 

@@ -5,6 +5,8 @@
  * it touches.  See vh_maplogic.h.  Nothing here may use SDL or the game.
  */
 
+#include <string.h>
+
 #include "vh_maplogic.h"
 #include "vh_util.h"
 
@@ -667,6 +669,128 @@ int vh_level_upper_pass(const vh_level_tiles *tiles, const vh_mapview *map,
         n = vh_op_add(ops, n, wall->east, map->dark[y][x + 1], 0);
 
     return n;
+}
+
+
+/************************************************************
+ * rooms, carpets and murals
+ ************************************************************/
+
+/* is the room a rectangle that lies on the map? */
+static int vh_room_on_map(const vh_mapview *map, const vh_room *r)
+{
+    return r->lx >= 0 && r->ly >= 0 && r->lx <= r->hx && r->ly <= r->hy &&
+           r->hx < map->width && r->hy < map->height;
+}
+
+
+/* Put a decoration of the given style into the room, below the ones that
+ * are there already.  Returns 0 if it does not fit. */
+static int vh_room_add_deco(const vh_level_tiles *tiles, const vh_mapview *map,
+                            const vh_room *r, int style)
+{
+    int width = tiles->floors[style].x;
+    int height = tiles->floors[style].y;
+    int ly = r->ly;
+    int old, j, k;
+
+    while (ly <= r->hy && (old = map->deco[ly][r->lx] >> 4) != 0)
+    {
+        if (tiles->floors[old - 1].y < 1)
+            return 0;
+        ly += tiles->floors[old - 1].y;
+    }
+
+    if (width < 1 || height < 1 ||
+        r->hx - r->lx + 1 < width || r->hy - ly + 1 < height)
+        return 0;
+
+    for (j = 0; j < height; j++)
+        for (k = 0; k < width; k++)
+            map->deco[ly + j][r->lx + k] = ((style + 1) << 4) + (j*width + k);
+
+    return 1;
+}
+
+
+/* move the decorations, which were put into the room's top left corner,
+ * to its middle */
+static void vh_room_centre_deco(const vh_mapview *map, const vh_room *r)
+{
+    int width = 0, height = 0;
+    int xoffset, yoffset, j, k;
+
+    while (r->lx + width <= r->hx && map->deco[r->ly][r->lx + width] != 0)
+        width++;
+    while (r->ly + height <= r->hy && map->deco[r->ly + height][r->lx] != 0)
+        height++;
+
+    if (!width || !height)
+        return;
+
+    xoffset = (int)((r->lx + r->hx + 1)/2.0 - width/2.0);
+    yoffset = (int)((r->ly + r->hy + 1)/2.0 - height/2.0);
+
+    /* from the far corner backwards, as the two places may overlap */
+    for (j = height - 1; j >= 0; j--)
+        for (k = width - 1; k >= 0; k--)
+            map->deco[yoffset + j][xoffset + k] = map->deco[r->ly + j][r->lx + k];
+
+    for (j = r->ly; j < yoffset; j++)
+        memset(&map->deco[j][r->lx], 0, r->hx - r->lx + 1);
+
+    for (j = r->ly; j <= r->hy; j++)
+        memset(&map->deco[j][r->lx], 0, xoffset - r->lx);
+}
+
+
+/* Number the squares of the level's rooms (map->room: room + 1, 0 outside)
+ * and lay out up to num_decors carpets and murals in them (map->deco).
+ * With decorate 0 the rooms are only numbered: decorations look wrong on
+ * the Rogue level and in the Mines.
+ *
+ * Decorations go to every fifth room, and after each time round the list
+ * one room further on if the number of rooms is a multiple of five.  Rooms
+ * are sorted from left to right, so this spreads the decorations over the
+ * level, and the same level always gets the same ones. */
+void vh_level_decorate(const vh_level_tiles *tiles, const vh_mapview *map,
+                       const vh_room *rooms, int nroom,
+                       int num_decors, int decorate)
+{
+    static const int styles[3] = { V_FLOOR_CARPET, V_FLOOR_MURAL, V_FLOOR_MURAL2 };
+    int i, j, roomno, wrapadd;
+
+    for (j = 0; j < map->height; j++)
+    {
+        memset(map->room[j], 0, map->width);
+        memset(map->deco[j], 0, map->width);
+    }
+
+    for (i = 0; i < nroom; i++)
+        if (vh_room_on_map(map, &rooms[i]))
+            for (j = rooms[i].ly; j <= rooms[i].hy; j++)
+                memset(&map->room[j][rooms[i].lx], i + 1,
+                       rooms[i].hx - rooms[i].lx + 1);
+
+    if (nroom < 1 || !decorate)
+        return;
+
+    roomno = 0;
+    wrapadd = (nroom % 5) ? 0 : 1;
+
+    for (i = 0; i < num_decors; i++)
+    {
+        if (vh_room_on_map(map, &rooms[roomno]))
+            vh_room_add_deco(tiles, map, &rooms[roomno], styles[roomno % 3]);
+
+        roomno += 5;
+        if (roomno >= nroom)
+            roomno = (roomno % nroom + wrapadd) % nroom;
+    }
+
+    for (i = 0; i < nroom; i++)
+        if (vh_room_on_map(map, &rooms[i]))
+            vh_room_centre_deco(map, &rooms[i]);
 }
 
 
