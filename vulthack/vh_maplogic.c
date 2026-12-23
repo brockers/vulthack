@@ -6,6 +6,7 @@
  */
 
 #include "vh_maplogic.h"
+#include "vh_util.h"
 
 
 /* The floor under something that is shown on a square the hero knows
@@ -75,6 +76,16 @@ static void vh_square_in_view(const vh_square_facts *f, const vh_square_tiles *t
     {
         sq->mon = t->invisible_mon;
         sq->attr = f->attr;
+    }
+    else if (f->hero_tile != t->none &&
+             (f->cmap_class == VH_CMAP_POISONCLOUD ||
+              (f->cmap_class == VH_CMAP_CLOUD && !f->glyph_is_back)))
+    {
+        /* For a square in a cloud of gas the game shows the cloud, and
+         * not the hero who stands in it.  She is drawn all the same,
+         * with the cloud on top. */
+        sq->mon = f->hero_tile;
+        sq->attr = 0;
     }
     else if (sq->effect == t->none)
         /* an effect may hide a monster for a moment: keep it then */
@@ -300,4 +311,360 @@ int vh_square_dirty_rect(int layer, int pixel_x, int pixel_y,
     *br_x = pixel_x + x1;
     *br_y = pixel_y + y1;
     return 1;
+}
+
+
+
+/*
+ * Drawing the level
+ */
+
+/* The number of the room a square is in.  It only serves to pick a look
+ * for the room, so where there are no rooms any number will do as long as
+ * it is always the same one: the depth gives maze levels some variety. */
+int vh_room_index(const vh_level_info *info, const vh_mapview *map, int x, int y)
+{
+    int rindex;
+
+    if (info->nroom == 0)
+        return info->dlevel;
+
+    /* the Mines would be a patchwork otherwise */
+    if (info->mines)
+        return info->dlevel + info->nroom;
+
+    rindex = map->room[y][x];
+    if (!rindex)
+        return info->dlevel + info->nroom;
+
+    return rindex;
+}
+
+
+/* The style (enum wallstyles) of the side of the wall at wallx, wally that
+ * faces the floor of kind floortype at floorx, floory. */
+int vh_wall_style(const vh_level_info *info, const vh_level_tiles *tiles,
+                  const vh_mapview *map, int floortype,
+                  int wallx, int wally, int floorx, int floory)
+{
+    if (info->rogue)
+        return V_WALL_LIGHT;
+
+    if (floortype == V_TILE_FLOOR_ROUGH || floortype == V_TILE_FLOOR_ROUGH_LIT)
+        return V_WALL_ROUGH;
+
+    if (floortype == tiles->floor_unseen || floortype == V_TILE_FLOOR_COBBLESTONE)
+    {
+        switch (vh_room_index(info, map, floorx, floory) % 4)
+        {
+            case 0: return V_WALL_STUCCO;
+            /* brick walls get a banner, a painting, ... here and there */
+            case 1: return V_WALL_BRICK + ((wally*wallx + wally + wallx) % 5);
+            case 2: return V_WALL_VINE_COVERED;
+            case 3: return V_WALL_MARBLE;
+        }
+    }
+
+    return V_WALL_BRICK;
+}
+
+
+/* the style (enum floorstyles) of a floor of kind floortype at x, y */
+int vh_floor_style(const vh_level_info *info, const vh_mapview *map,
+                   int floortype, int x, int y)
+{
+    if (info->rogue)
+        return V_FLOOR_DARK;
+
+    switch (floortype)
+    {
+        case V_TILE_FLOOR_ROUGH:     return V_FLOOR_ROUGH;
+        case V_TILE_FLOOR_ROUGH_LIT: return V_FLOOR_ROUGH_LIT;
+        case V_TILE_FLOOR_COBBLESTONE:
+            switch (vh_room_index(info, map, x, y) % 4)
+            {
+                case 0: return V_FLOOR_CERAMIC;
+                case 1: return V_FLOOR_COBBLESTONE;
+                case 2: return V_FLOOR_MOSS_COVERED;
+                case 3: return V_FLOOR_MARBLE;
+            }
+            return V_FLOOR_COBBLESTONE;
+        case V_TILE_FLOOR_WATER:     return V_FLOOR_WATER;
+        case V_TILE_FLOOR_ICE:       return V_FLOOR_ICE;
+        case V_TILE_FLOOR_AIR:       return V_FLOOR_AIR;
+        case V_TILE_FLOOR_LAVA:      return V_FLOOR_LAVA;
+        case V_TILE_FLOOR_DARK:      return V_FLOOR_DARK;
+        default:                     return V_FLOOR_COBBLESTONE;
+    }
+}
+
+
+/* The tile to draw for a floor of kind tile (V_TILE_FLOOR_...) at x, y: a
+ * piece of the carpet or mural that lies there, or else the piece of the
+ * floor style's pattern that falls on this square. */
+int vh_floor_tile(const vh_level_info *info, const vh_level_tiles *tiles,
+                  const vh_mapview *map, int tile, int x, int y)
+{
+    const struct fstyles *style;
+    unsigned char deco = map->deco[y][x];
+
+    if (deco && tile == V_TILE_FLOOR_COBBLESTONE)
+        return tiles->floors[(deco >> 4) - 1].array[deco & 0x0F];
+
+    style = &tiles->floors[vh_floor_style(info, map, tile, x, y)];
+    return style->array[style->x * (y % style->y) + (x % style->x)];
+}
+
+
+/* is this a floor of some kind, that a wall beside it shows a face to? */
+static int vh_back_is_open(const vh_level_tiles *tiles, int back)
+{
+    return back != V_TILE_WALL_GENERIC && back != tiles->unmapped;
+}
+
+
+static void vh_walls_clear(struct walls *wall)
+{
+    wall->west = wall->north = wall->east = wall->south = V_TILE_NONE;
+}
+
+
+static void vh_edges_clear(struct fedges *edge)
+{
+    int i;
+
+    for (i = 0; i < 12; i++)
+        edge->dir[i] = V_TILE_NONE;
+}
+
+
+/* Work out the faces of the wall (or solid rock) at x, y: it shows one to
+ * every side on which there is floor, in the style of that floor's room.
+ * A wall the hero has not seen keeps the faces it had. */
+void vh_square_walls(const vh_level_info *info, const vh_level_tiles *tiles,
+                     const vh_mapview *map, int x, int y, int seen)
+{
+    struct walls *wall = &map->wall[y][x];
+    int style;
+
+    if (!seen)
+        return;
+
+    vh_walls_clear(wall);
+
+    if (x > 0 && vh_back_is_open(tiles, map->back[y][x - 1]))
+    {
+        style = vh_wall_style(info, tiles, map, map->back[y][x - 1], x, y, x - 1, y);
+        wall->west = tiles->walls[style].west;
+    }
+
+    if (y > 0 && vh_back_is_open(tiles, map->back[y - 1][x]))
+    {
+        style = vh_wall_style(info, tiles, map, map->back[y - 1][x], x, y, x, y - 1);
+        wall->north = tiles->walls[style].north;
+    }
+
+    if (x < map->width - 1 && vh_back_is_open(tiles, map->back[y][x + 1]))
+    {
+        style = vh_wall_style(info, tiles, map, map->back[y][x + 1], x, y, x + 1, y);
+        wall->east = tiles->walls[style].east;
+    }
+
+    if (y < map->height - 1 && vh_back_is_open(tiles, map->back[y + 1][x]))
+    {
+        style = vh_wall_style(info, tiles, map, map->back[y + 1][x], x, y, x, y + 1);
+        wall->south = tiles->walls[style].south;
+    }
+}
+
+
+/* is there an edge between a floor of kind tile and its neighbour? */
+static int vh_edge_between(int tile, int other)
+{
+    if (tile == other)
+        return 0;
+
+    /* ice is frozen water: no border between the two */
+    if ((tile == V_TILE_FLOOR_WATER && other == V_TILE_FLOOR_ICE) ||
+        (tile == V_TILE_FLOOR_ICE && other == V_TILE_FLOOR_WATER))
+        return 0;
+
+    return 1;
+}
+
+
+/* Work out the edges of the water, ice, lava or air at x, y: a straight
+ * piece on every side where something else begins (0-3: west, north,
+ * east, south), a corner piece where two of those meet (4-7), and one
+ * where only the square diagonally across is something else (8-11).
+ * Nothing is looked up beyond the rim of the map, nor from row 0 or
+ * column 0. */
+void vh_square_edges(const vh_level_tiles *tiles, const vh_mapview *map, int x, int y)
+{
+    static const int s_dx[4] = { -1, 0, 1, 0 }, s_dy[4] = { 0, -1, 0, 1 };
+    static const int d_dx[4] = { -1, -1, 1, 1 }, d_dy[4] = { 1, -1, -1, 1 };
+    const struct fedges *style = &tiles->edges[V_FLOOR_EDGE_COBBLESTONE];
+    struct fedges *edge = &map->edge[y][x];
+    int tile = map->back[y][x];
+    int i;
+
+    int inside = (x > 0 && y > 0 && x < map->width - 1 && y < map->height - 1);
+
+    vh_edges_clear(edge);
+
+    if (x <= 0 || y <= 0)
+        return;
+
+    for (i = 0; i < 4; i++)
+        if (x + s_dx[i] < map->width && y + s_dy[i] < map->height &&
+            vh_edge_between(tile, map->back[y + s_dy[i]][x + s_dx[i]]))
+            edge->dir[i] = style->dir[i];
+
+    for (i = 4; i < 8; i++)
+        if (edge->dir[(i + 3) % 4] != V_TILE_NONE && edge->dir[i % 4] != V_TILE_NONE)
+            edge->dir[i] = style->dir[i];
+
+    for (i = 8; i < 12; i++)
+        if (edge->dir[(i + 3) % 4] == V_TILE_NONE && edge->dir[i % 4] == V_TILE_NONE &&
+            inside &&
+            vh_edge_between(tile, map->back[y + d_dy[i % 4]][x + d_dx[i % 4]]))
+            edge->dir[i] = style->dir[i];
+}
+
+
+/* Which squares does a map window of this size show?  The view is a
+ * diamond of squares around the one in its middle.  With i and j the
+ * distance in rows and columns from that square, the squares to draw are
+ *     for (i = -rows; i <= rows; i++)
+ *         for (j = diff + i; j + i <= sum; j++)
+ * which covers the window and a margin for tall tiles just outside it.
+ * It is a triangle, not the window's shape: it also takes in squares
+ * beyond the top right corner that are not seen. */
+void vh_level_view_range(int win_w, int win_h, int *rows, int *diff, int *sum)
+{
+    int cx = win_w / 2, cy = win_h / 2;
+    int tr_x, tr_y;
+
+    /* the square in the top right corner */
+    tr_x = (-V_MAP_YMOD * (cx + 50) + V_MAP_XMOD * (cy + 50) +
+            V_MAP_XMOD * V_MAP_YMOD) / (2 * V_MAP_XMOD * V_MAP_YMOD);
+    tr_y = (V_MAP_YMOD * (cx + 50) + V_MAP_XMOD * (cy + 50) +
+            V_MAP_XMOD * V_MAP_YMOD) / (2 * V_MAP_XMOD * V_MAP_YMOD);
+
+    *rows = tr_y;
+    /* without the +-1 small corners within the viewport are not drawn */
+    *diff = tr_x - tr_y - 1;
+    *sum = tr_x + tr_y + 1;
+}
+
+
+static int vh_op_add(vh_draw_op *ops, int n, int tile, int shade, int pet)
+{
+    /* there is no picture for a negative tile */
+    if (tile < 0)
+        return n;
+
+    ops[n].tile = tile;
+    ops[n].shade = shade;
+    ops[n].pet = pet;
+    return n + 1;
+}
+
+
+/* First pass over the squares in view: the floor.  Puts the tiles to draw
+ * on the square x, y into ops, bottom one first, and returns how many
+ * (at most VH_MAX_SQUARE_OPS).  It also works out the square's walls and
+ * floor edges, which stay in the map for the second pass.  seen: the hero
+ * has seen the place.  highlight_x, highlight_y: the square to put a
+ * frame around, -1 for none. */
+int vh_level_floor_pass(const vh_level_info *info, const vh_level_tiles *tiles,
+                        const vh_mapview *map, int x, int y, int seen,
+                        int highlight_x, int highlight_y, vh_draw_op *ops)
+{
+    int back, tile, shade = VH_SQUARE_LIT, i, n = 0;
+
+    if (x < 1 || x >= map->width || y < 0 || y >= map->height)
+        return vh_op_add(ops, n, tiles->off_map, VH_SQUARE_LIT, 0);
+
+    back = map->back[y][x];
+
+    /* Walls are cleared wherever none are set: after amnesia, or when a
+     * secret door is found, a square that had them has them no longer. */
+    if (back == V_TILE_WALL_GENERIC || back == tiles->unmapped)
+        vh_square_walls(info, tiles, map, x, y, seen);
+    else
+        vh_walls_clear(&map->wall[y][x]);
+
+    /* The same for edges: a pool that a fireball dries out is a pit, and
+     * must not keep the pool's edges. */
+    if (back == V_TILE_FLOOR_WATER || back == V_TILE_FLOOR_ICE ||
+        back == V_TILE_FLOOR_LAVA || back == V_TILE_FLOOR_AIR)
+        vh_square_edges(tiles, map, x, y);
+    else
+        vh_edges_clear(&map->edge[y][x]);
+
+    tile = back;
+    if (tile >= V_TILE_FLOOR_COBBLESTONE && tile <= V_TILE_FLOOR_DARK)
+    {
+        tile = vh_floor_tile(info, tiles, map, tile, x, y);
+        shade = map->dark[y][x];
+    }
+    else if (tile == V_TILE_NONE || tile == V_TILE_WALL_GENERIC)
+        tile = tiles->unmapped;
+
+    n = vh_op_add(ops, n, tile, shade, 0);
+
+    /* nothing lies on what is not mapped */
+    if (tile == tiles->unmapped)
+        return n;
+
+    if (x == highlight_x && y == highlight_y)
+        n = vh_op_add(ops, n, tiles->highlight, VH_SQUARE_LIT, 0);
+
+    for (i = 0; i < 12; i++)
+        n = vh_op_add(ops, n, map->edge[y][x].dir[i], VH_SQUARE_LIT, 0);
+
+    return n;
+}
+
+
+/* Second pass: what stands on the floor.  The faces of a wall that look
+ * away from the viewer come first, then furniture, trap, object, monster
+ * and effect, then the faces that look towards the viewer.  A wall face
+ * is as dark as the floor it looks onto.  pet_attr: the attribute bit of
+ * a pet that is to be marked, 0 to mark none.  Returns the number of
+ * tiles put into ops, as vh_level_floor_pass does. */
+int vh_level_upper_pass(const vh_level_tiles *tiles, const vh_mapview *map,
+                        int x, int y, unsigned int pet_attr, vh_draw_op *ops)
+{
+    const struct walls *wall;
+    int n = 0;
+
+    if (x < 1 || x >= map->width || y < 0 || y >= map->height)
+        return 0;
+
+    wall = &map->wall[y][x];
+
+    if (x > 1)
+        n = vh_op_add(ops, n, wall->west, map->dark[y][x - 1], 0);
+    if (y > 1)
+        n = vh_op_add(ops, n, wall->north, map->dark[y - 1][x], 0);
+
+    /* an object may be shown where nothing else is known */
+    if (map->back[y][x] != tiles->unmapped || map->obj[y][x] != V_TILE_NONE)
+    {
+        n = vh_op_add(ops, n, map->furniture[y][x], VH_SQUARE_LIT, 0);
+        n = vh_op_add(ops, n, map->trap[y][x], VH_SQUARE_LIT, 0);
+        n = vh_op_add(ops, n, map->obj[y][x], VH_SQUARE_LIT, 0);
+        n = vh_op_add(ops, n, map->mon[y][x], VH_SQUARE_LIT,
+                      (map->attr[y][x] & pet_attr) != 0);
+        n = vh_op_add(ops, n, map->effect[y][x], VH_SQUARE_LIT, 0);
+    }
+
+    if (y < map->height - 1)
+        n = vh_op_add(ops, n, wall->south, map->dark[y + 1][x], 0);
+    if (x < map->width - 1)
+        n = vh_op_add(ops, n, wall->east, map->dark[y][x + 1], 0);
+
+    return n;
 }

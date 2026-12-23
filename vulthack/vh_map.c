@@ -192,13 +192,7 @@ static const int vh_tilemap_misc[MAXPCHARS + 1] = {
  * pre-declared functions
  *---------------------------- */
 static void vh_init_floor_decors(int num_decors);
-static int vh_get_floor_tile(int tile, int y, int x);
-static void vh_get_floor_edges(int y, int x);
-static int vh_get_room_index(int x, int y);
-static int vh_get_wall_decor(int floortype, int wally, int wallx, int floory, int floorx);
-static int vh_get_floor_decor(int floorstyle, int floory, int floorx);
 static void vh_clear_floor_edges(int y, int x);
-static void vh_get_wall_tiles(int y, int x);
 static int vh_monster_to_tile(int mon_id, int female, coordxy x, coordxy y);
 static char vh_mappos_to_dirkey(point mappos);
 static void vh_clear_walls(int y, int x);
@@ -230,12 +224,7 @@ static void vh_print_glyph_internal(winid window, coordxy x, coordxy y, int glyp
  *
  * 4) Computing map data
  *    - vh_init_floor_decors
- *    - vh_get_wall_tiles
- *    - vh_get_floor_tile
- *    - vh_get_floor_edges
- *    - vh_get_room_index
- *    - vh_get_wall_decor
- *    - vh_get_floor_decor
+ *    (walls, floor tiles and floor edges are worked out in vh_maplogic.c)
  *
  * 5) Interface functions for windowing
  *    - vh_map_square_description
@@ -429,13 +418,55 @@ void vh_destroy_map(void)
  * 2) Drawing
  *****************************************************************************/
 
+/* Give vh_maplogic.c the map's layers, what it needs to know about the
+ * level, and the style tables.  Nothing is decided here. */
+static void vh_level_ask(vh_mapview *map, vh_level_info *info, vh_level_tiles *tiles)
+{
+    map->width = V_MAP_WIDTH;
+    map->height = V_MAP_HEIGHT;
+    map->back = vh_map_back;
+    map->furniture = vh_map_furniture;
+    map->trap = vh_map_trap;
+    map->obj = vh_map_obj;
+    map->mon = vh_map_mon;
+    map->effect = vh_map_specialeff;
+    map->attr = vh_map_specialattr;
+    map->dark = vh_map_tile_is_dark;
+    map->room = vh_room_indices;
+    map->deco = vh_map_deco;
+    map->wall = vh_maptile_wall;
+    map->edge = vh_maptile_floor_edge;
+
+    info->rogue = 0;
+#ifdef REINCARNATION
+    info->rogue = Is_rogue_level(&u.uz) != 0;
+#endif
+    info->mines = In_mines(&u.uz) != 0;
+    info->nroom = svn.nroom;
+    info->dlevel = u.uz.dlevel;
+
+    tiles->walls = walltiles;
+    tiles->edges = flooredges;
+    tiles->floors = floorstyles;
+    tiles->unmapped = V_MISC_UNMAPPED_AREA;
+    tiles->floor_unseen = V_MISC_FLOOR_NOT_VISIBLE;
+    tiles->off_map = V_MISC_OFF_MAP;
+    tiles->highlight = V_MISC_FLOOR_HIGHLIGHT;
+}
+
+
 int vh_draw_level(struct window * win)
 {
-    int i, j, dir_idx;
+    int i, j, k;
     vh_tile * cur_tile;
     int x, y;
-    int tile_id, shadelevel;
-    int map_tr_x, map_tr_y, __i, __j, diff, sum;
+    int rows, __i, __j, diff, sum;
+    int seen, count;
+    int highlight_x = -1, highlight_y = -1;
+    vh_mapview map;
+    vh_level_info info;
+    vh_level_tiles tiles;
+    vh_draw_op ops[VH_MAX_SQUARE_OPS];
     int map_centre_x = win->w / 2;
     int map_centre_y = win->h / 2;
     
@@ -507,17 +538,19 @@ int vh_draw_level(struct window * win)
     /* prevent double redraws if the map view just moved under the mouse cursor */
     vh_map_highlight = vh_mouse_to_map(vh_get_mouse_pos());
 
-    /* coords of the top right corner */
-    map_tr_x = (-V_MAP_YMOD * (map_centre_x + 50) + V_MAP_XMOD * (map_centre_y + 50) +
-                    V_MAP_XMOD * V_MAP_YMOD) / (2 * V_MAP_XMOD * V_MAP_YMOD);
-    map_tr_y =  (V_MAP_YMOD * (map_centre_x + 50) + V_MAP_XMOD * (map_centre_y + 50) +
-                    V_MAP_XMOD * V_MAP_YMOD) / (2 * V_MAP_XMOD * V_MAP_YMOD);
+    vh_level_ask(&map, &info, &tiles);
+    vh_level_view_range(win->w, win->h, &rows, &diff, &sum);
 
-    /* without the +-1 small corners within the viewport are not drawn */
-    diff = map_tr_x - map_tr_y - 1;
-    sum  = map_tr_x + map_tr_y + 1;
+    if (vh_opts.highlight_cursor_square)
+    {
+        highlight_x = vh_map_highlight.x;
+        highlight_y = vh_map_highlight.y;
+    }
 
-    for (__i = - map_tr_y; __i <= map_tr_y; __i++)
+    /* Which tiles go on a square, and in which order, is worked out in
+     * vh_maplogic.c.  Pass 1: floor, the frame under the pointer, floor
+     * edges.  It also sets the square's walls and edges. */
+    for (__i = -rows; __i <= rows; __i++)
     {
         i = vh_view_y + __i;
 
@@ -528,147 +561,48 @@ int vh_draw_level(struct window * win)
             x = map_centre_x + V_MAP_XMOD*(__j - __i);
             y = map_centre_y + V_MAP_YMOD*(__j + __i);
 
-            if (j < 1 || j >= V_MAP_WIDTH || i < 0 || i >= V_MAP_HEIGHT)
-            {
-                vh_put_tile(x, y, V_MISC_OFF_MAP);
-                continue;
-            }
+            seen = (j >= 1 && j < V_MAP_WIDTH && i >= 0 && i < V_MAP_HEIGHT &&
+                    levl[j][i].seenv != 0);
 
-            /* 
-               Draw Vulthack tiles, in order:
-               pass 1
-                 1. Floor
-                 2. Floor edges
-
-               pass 2
-                 1. North & west walls
-                 2. Furniture
-                 3. Traps
-                 4. Objects
-                 5. Monsters
-                 6. Effects
-                 7. South & east walls
-             */
-
-            /* 0. init walls and floor edges for this tile*/
-            if (vh_map_back[i][j] == V_TILE_WALL_GENERIC ||
-                vh_map_back[i][j] == V_MISC_UNMAPPED_AREA)
-                vh_get_wall_tiles(i, j);
-            else
-                /* certain events (amnesia or a secret door being discovered) 
-                 * require us to clear walls again. since we cannot check for those cases
-                 * we simply clear walls whenever we don't set any... */
-                vh_clear_walls(i, j);
-
-            if (vh_map_back[i][j] == V_TILE_FLOOR_WATER ||
-                vh_map_back[i][j] == V_TILE_FLOOR_ICE ||
-                vh_map_back[i][j] == V_TILE_FLOOR_LAVA ||
-                vh_map_back[i][j] == V_TILE_FLOOR_AIR)
-                /* these tiles get edges */
-                vh_get_floor_edges(i, j);
-            else
-                /* everything else doesn't. However we can't just assume a tile that doesn't need egdes doesn't have any:
-                 * pools may be dried out by fireballs, and suddenly we have a pit with edges :(
-                 * Therefore we always clear them explicitly */
-                vh_clear_floor_edges(i ,j);
-
-
-            /* 2. Floor */
-            tile_id = vh_map_back[i][j];
-            shadelevel = 0;
-
-            if ((tile_id >= V_TILE_FLOOR_COBBLESTONE) &&
-                (tile_id <= V_TILE_FLOOR_DARK))
-            {
-                tile_id = vh_get_floor_tile(tile_id, i, j);
-                shadelevel = vh_map_tile_is_dark[i][j];
-            }
-            else if(tile_id == V_TILE_NONE || tile_id == V_TILE_WALL_GENERIC)
-                tile_id = V_MISC_UNMAPPED_AREA;
-
-            vh_put_tile_shaded(x, y, tile_id, shadelevel);
-
-            /* shortcut for unmapped case */
-            if (tile_id == V_MISC_UNMAPPED_AREA)
-                continue;
-
-            if (vh_opts.highlight_cursor_square && 
-                (j == vh_map_highlight.x && i == vh_map_highlight.y))
-                vh_put_tile(x, y, V_MISC_FLOOR_HIGHLIGHT);
-
-            /* 3. Floor edges */
-            for (dir_idx = 0; dir_idx < 12; dir_idx++)
-                vh_put_tile(x, y, vh_maptile_floor_edge[i][j].dir[dir_idx]);
+            count = vh_level_floor_pass(&info, &tiles, &map, j, i, seen,
+                                        highlight_x, highlight_y, ops);
+            for (k = 0; k < count; k++)
+                vh_put_tile_shaded(x, y, ops[k].tile, ops[k].shade);
         }
     }
 
-    for (__i = - map_tr_y; __i <= map_tr_y; __i++)
+    /* Pass 2: north and west walls, furniture, traps, objects, monsters,
+     * effects, south and east walls */
+    for (__i = -rows; __i <= rows; __i++)
     {
         i = vh_view_y + __i;
-        if (i < 0 || i >= V_MAP_HEIGHT)
-            continue;
 
         for (__j = diff + __i; __j + __i <= sum; __j++)
         {
             j = vh_view_x + __j;
-            if (j < 1 || j >= V_MAP_WIDTH)
-                continue;
+
             /* Find position of tile centre */
             x = map_centre_x + V_MAP_XMOD*(__j - __i);
             y = map_centre_y + V_MAP_YMOD*(__j + __i);
 
-
-            /* 1. West and north walls */
-            if (j > 1)
-                vh_put_tile_shaded(x, y, vh_maptile_wall[i][j].west,
-                                         vh_map_tile_is_dark[i][j-1]);
-            if (i > 1)
-                vh_put_tile_shaded(x, y, vh_maptile_wall[i][j].north,
-                                         vh_map_tile_is_dark[i-1][j]);
-
-            /* shortcut for unmapped case */
-            if (vh_map_back[i][j] != V_MISC_UNMAPPED_AREA ||
-                vh_map_obj[i][j] != V_TILE_NONE)
+            count = vh_level_upper_pass(&tiles, &map, j, i,
+                                        iflags.hilite_pet ? MG_PET : 0, ops);
+            for (k = 0; k < count; k++)
             {
-                /* 2. Furniture*/
-                vh_put_tile(x, y, vh_map_furniture[i][j]);
+                vh_put_tile_shaded(x, y, ops[k].tile, ops[k].shade);
 
-
-                /* 3. Traps */
-                vh_put_tile(x, y, vh_map_trap[i][j]);
-
-
-                /* 4. Objects */
-                vh_put_tile(x, y, vh_map_obj[i][j]);
-
-
-                /* 5. Monsters */
-                if ((cur_tile = vh_get_tile(vh_map_mon[i][j])) != NULL)
-                {
-                    vh_put_tile(x, y, vh_map_mon[i][j]);
-                    if (iflags.hilite_pet && (vh_map_specialattr[i][j] & MG_PET))
-                        vh_put_img(x + cur_tile->xmod, y + cur_tile->ymod - 10,
-                                    vh_get_tile(V_MISC_HILITE_PET)->graphic);
-                }
-
-                /* 6. Effects */
-                vh_put_tile(x, y, vh_map_specialeff[i][j]);
+                /* the heart above a pet */
+                if (ops[k].pet && (cur_tile = vh_get_tile(ops[k].tile)) != NULL)
+                    vh_put_img(x + cur_tile->xmod, y + cur_tile->ymod - 10,
+                                vh_get_tile(V_MISC_HILITE_PET)->graphic);
             }
-
-            /* 7. South & East walls */
-            if (i < V_MAP_HEIGHT - 1)
-                vh_put_tile_shaded(x, y, vh_maptile_wall[i][j].south,
-                                         vh_map_tile_is_dark[i+1][j]);
-            if (j < V_MAP_WIDTH - 1)
-                vh_put_tile_shaded(x, y, vh_maptile_wall[i][j].east,
-                                         vh_map_tile_is_dark[i][j+1]);
         }
     }
 
     /* draw object highlights if requested */
     if (vh_map_highlight_objects)
     {
-        for (__i = - map_tr_y; __i <= map_tr_y; __i++)
+        for (__i = -rows; __i <= rows; __i++)
         {
             i = vh_view_y + __i;
             if (i < 0 || i >= V_MAP_HEIGHT)
@@ -1075,6 +1009,11 @@ static void vh_square_ask(coordxy x, coordxy y, int glyph, vh_square_facts *f)
      * print a glyph for him */
     f->hero_unseen = (f->visible && x == u.ux && y == u.uy && !canseeself());
 
+    /* her own tile, for when the game shows a gas cloud in her place */
+    f->hero_tile = V_TILE_NONE;
+    if (f->visible && x == u.ux && y == u.uy && !f->hero_unseen && !u.uswallow)
+        f->hero_tile = vh_monster_to_tile(u.umonnum, flags.female != 0, x, y);
+
     /* the special attributes are needed to highlight the pet */
     f->mon_tile = V_TILE_NONE;
     if (!f->hero_unseen &&
@@ -1350,227 +1289,6 @@ static void vh_init_floor_decors(int num_decors)
 
         for (j = svr.rooms[i].ly; j <= svr.rooms[i].hy; j++)
             memset(&vh_map_deco[j][svr.rooms[i].lx], 0, (xoffset - svr.rooms[i].lx));
-    }
-}
-
-
-
-static void vh_get_wall_tiles(int y, int x)
-{
-    int style;
-
-    if (!levl[x][y].seenv)
-        return;
-
-    /* x - 1: west wall  */
-    if (x > 0 && vh_map_back[y][x - 1] != V_TILE_WALL_GENERIC && vh_map_back[y][x - 1] != V_MISC_UNMAPPED_AREA)
-    {
-        style = vh_get_wall_decor(vh_map_back[y][x - 1], y, x, y, x-1);
-        vh_maptile_wall[y][x].west = walltiles[style].west;
-    }
-    else
-        vh_maptile_wall[y][x].west = V_TILE_NONE;
-
-    /* y - 1: north wall  */
-    if (y > 0 && vh_map_back[y - 1][x] != V_TILE_WALL_GENERIC && vh_map_back[y - 1][x] != V_MISC_UNMAPPED_AREA)
-    {
-        style = vh_get_wall_decor(vh_map_back[y - 1][x], y, x, y - 1, x);
-        vh_maptile_wall[y][x].north = walltiles[style].north;
-    }
-    else
-        vh_maptile_wall[y][x].north = V_TILE_NONE;
-
-    /* x + 1: east wall  */
-    if (x < V_MAP_WIDTH - 1 && vh_map_back[y][x + 1] != V_TILE_WALL_GENERIC &&
-        vh_map_back[y][x + 1] != V_MISC_UNMAPPED_AREA)
-    {
-        style = vh_get_wall_decor(vh_map_back[y][x + 1], y, x, y, x + 1);
-        vh_maptile_wall[y][x].east = walltiles[style].east;
-    }
-    else
-        vh_maptile_wall[y][x].east = V_TILE_NONE;
-
-    /* y + 1: south wall  */
-    if (y < V_MAP_HEIGHT - 1 && vh_map_back[y + 1][x] != V_TILE_WALL_GENERIC &&
-        vh_map_back[y + 1][x] != V_MISC_UNMAPPED_AREA)
-    {
-        style = vh_get_wall_decor(vh_map_back[y + 1][x], y, x, y + 1, x);
-        vh_maptile_wall[y][x].south = walltiles[style].south;
-    }
-    else
-        vh_maptile_wall[y][x].south = V_TILE_NONE;
-}
-
-
-
-static int vh_get_floor_tile(int tile, int y, int x)
-{
-    int style;
-    int deco_pos;
-    unsigned char deco = vh_map_deco[y][x];
-
-    if (deco && tile == V_TILE_FLOOR_COBBLESTONE)
-    {
-        style = (deco >> 4) - 1;
-        deco_pos = (int)(deco & 0x0F);
-        return floorstyles[style].array[deco_pos];
-    }
-
-    style = vh_get_floor_decor(tile, y, x);
-    deco_pos = floorstyles[style].x * (y % floorstyles[style].y) + (x % floorstyles[style].x);
-    return floorstyles[style].array[deco_pos];
-}
-
-
-
-static void vh_get_floor_edges(int y, int x)
-{
-    int i;
-    int tile = vh_map_back[y][x];
-    int style = V_FLOOR_EDGE_COBBLESTONE;
-
-    point s_delta[4] = {{-1,0}, {0,-1}, {1,0}, {0,1}};
-    point d_delta[4] = {{-1,1}, {-1,-1}, {1,-1}, {1,1}};
-
-   /* Default: no floor edges around tile */
-    vh_clear_floor_edges(y, x);
-
-    /* straight sections */
-    for (i = 0; i < 4; i++)
-    {
-        if (x > 0 && x < V_MAP_WIDTH-s_delta[i].x && y > 0 && y < V_MAP_HEIGHT-s_delta[i].y && 
-            tile != vh_map_back[y+s_delta[i].y][x+s_delta[i].x] &&
-            (tile + vh_map_back[y+s_delta[i].y][x+s_delta[i].x]) !=
-            (V_TILE_FLOOR_WATER + V_TILE_FLOOR_ICE)) /* this prevents borders between water and ice*/
-                vh_maptile_floor_edge[y][x].dir[i] = flooredges[style].dir[i];
-    }
-
-
-    /* "inward pointing" corners */
-    for (i = 4; i < 8; i++)
-    {
-        if ((vh_maptile_floor_edge[y][x].dir[(i+3)%4] != V_TILE_NONE) &&
-            (vh_maptile_floor_edge[y][x].dir[i%4]) != V_TILE_NONE)
-
-            vh_maptile_floor_edge[y][x].dir[i] = flooredges[style].dir[i];
-    }
-
-
-    /* "outward pointing" corners */
-    for (i = 8; i < 12; i++)
-    {
-        if ((vh_maptile_floor_edge[y][x].dir[(i+3)%4] == V_TILE_NONE) &&
-            (vh_maptile_floor_edge[y][x].dir[i%4] == V_TILE_NONE) &&
-            x > 0 && x < V_MAP_WIDTH - 1 && y > 0 && y < V_MAP_HEIGHT - 1 && 
-            tile != vh_map_back[y+d_delta[i%4].y][x+d_delta[i%4].x] &&
-            (tile + vh_map_back[y+d_delta[i%4].y][x+d_delta[i%4].x]) != 
-            (V_TILE_FLOOR_WATER + V_TILE_FLOOR_ICE))
-
-            vh_maptile_floor_edge[y][x].dir[i] = flooredges[style].dir[i];
-    }
-
-/*    for (i = 0; i < 12; i++)
-        if (!vh_maptile_floor_edge[y][x].dir[i])
-            vh_maptile_floor_edge[y][x].dir[i] = V_TILE_NONE;*/
-}
-
-
-
-/* get room index is only used to semi-randomly select room decorations
- * therefore the number we return can be as bogus as we want, so long as
- * it's consistently the same. Using the current depth will provide a bit of
- * variety on the maze levels...*/
-static int vh_get_room_index(int x, int y)
-{
-    int rindex;
-    if (svn.nroom == 0) /* maze levels */
-        return u.uz.dlevel;
-
-    if (In_mines(&u.uz)) /* The mines are a patchwork dungeon otherwise :( */
-        return (u.uz.dlevel + svn.nroom); /* cleverly prevent a repetitive sequence :P */
-
-    rindex = vh_room_indices[y][x];
-    if (!rindex)
-        return (u.uz.dlevel + svn.nroom);
-
-    return rindex;
-}
-
-
-/*
- * Convert wall tile index (ie. wall type) to an associated decoration style.
- */
-static int vh_get_wall_decor(
-    int floortype,
-    int wally, int wallx,
-    int floory, int floorx
-)
-{
-    int roomid;
-
-#ifdef REINCARNATION
-    if (Is_rogue_level(&u.uz))
-        return V_WALL_LIGHT;
-#endif
-
-    switch (floortype)
-    {
-        case V_TILE_FLOOR_ROUGH:
-        case V_TILE_FLOOR_ROUGH_LIT:
-            return V_WALL_ROUGH; 
-        case V_MISC_FLOOR_NOT_VISIBLE:
-        case V_TILE_FLOOR_COBBLESTONE:
-        {
-            roomid = vh_get_room_index(floorx, floory);
-            switch(roomid % 4)
-            {
-                case 0: return V_WALL_STUCCO;
-                case 1: return V_WALL_BRICK + ((wally*wallx+wally+wallx)%5);
-                case 2: return V_WALL_VINE_COVERED;
-                case 3: return V_WALL_MARBLE;
-            }
-        }
-        default:
-            return V_WALL_BRICK; 
-    }
-}
-
-
-/*
- * Convert floor tile index (ie. floor type) to an associated decoration style.
- */
-static int vh_get_floor_decor(
-  int floorstyle,
-  int floory, int floorx
-)
-{
-    int roomid;
-#ifdef REINCARNATION
-    if (Is_rogue_level(&u.uz))
-        return V_FLOOR_DARK;
-#endif
-
-    switch (floorstyle)
-    {
-        case V_TILE_FLOOR_ROUGH:     return V_FLOOR_ROUGH; 
-        case V_TILE_FLOOR_ROUGH_LIT: return V_FLOOR_ROUGH_LIT;
-        case V_TILE_FLOOR_COBBLESTONE:
-        {
-            roomid = vh_get_room_index(floorx, floory);
-            switch(roomid % 4)
-            {
-                case 0: return V_FLOOR_CERAMIC;
-                case 1: return V_FLOOR_COBBLESTONE;
-                case 2: return V_FLOOR_MOSS_COVERED;
-                case 3: return V_FLOOR_MARBLE;
-            }
-        }
-        case V_TILE_FLOOR_WATER:     return V_FLOOR_WATER;
-        case V_TILE_FLOOR_ICE:       return V_FLOOR_ICE;
-        case V_TILE_FLOOR_AIR:       return V_FLOOR_AIR;
-        case V_TILE_FLOOR_LAVA:      return V_FLOOR_LAVA;
-        case V_TILE_FLOOR_DARK:      return V_FLOOR_DARK;
-        default:                     return V_FLOOR_COBBLESTONE; 
     }
 }
 

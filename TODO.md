@@ -30,9 +30,9 @@ neither SDL nor the game:
 | `vh_wintree.c` | window ids, the window tree, the window under a point, the event stack |
 | `vh_util.c` | map square to pixel and back, rectangle overlap, menu letters and columns, keys, the mouse wheel |
 | `vh_evlogic.c` | what a key or a click means to the main screen, the dialogs, the menus and the lists of items |
-| `vh_maplogic.c` | the tile of each layer of a map square, the part of the screen a changed square touches |
+| `vh_maplogic.c` | the tile of each layer of a map square, the part of the screen a changed square touches, floor and wall styles, floor edges, the tiles to draw on a square and their order |
 
-That is about 2,800 of the interface's 15,800 lines.  The two steps below
+That is about 3,200 of the interface's 15,900 lines.  The two steps below
 would bring the logic that matters most under test.
 
 ### Step 2: separate deciding from drawing in the map code
@@ -48,8 +48,22 @@ returns the decision as data and another draws it.
   (`vh_square_dirty_rect`).  What `vh_square_ask` itself gets from the
   game (the tile for a monster or an object, the dungeon symbol table)
   needs the game to test (step 3).
-- Do the same for `vh_draw_level` and `vh_draw_minimap`, which
-  recompute wall and floor-edge choices while they draw.
+- `vh_draw_level` is done too.  `vh_maplogic.c` picks the floor tile,
+  the wall faces and the floor edges of a square and says which tiles to
+  draw on it in which order (`vh_level_floor_pass`,
+  `vh_level_upper_pass`); `vh_draw_level` draws them.  Left in it:
+  - It redraws the whole map window every time.  The clip rectangle
+    that `vh_set_map_data` collects is widened to the full window at
+    the top of `vh_draw_level` (`min(vh_map_clip_tl_x, 0)`), so the
+    rectangles have no effect.  Honouring them would be faster, and
+    needs care: a changed floor changes the walls of its neighbours.
+  - It goes over a triangle of squares that reaches well beyond the top
+    right corner of the window (`vh_level_view_range`).
+  - `vh_init_floor_decors`, which places carpets and murals, still reads
+    the game's rooms directly.  It would move with a list of rooms as
+    its argument.  It reads one room past the last when its counter
+    lands on the number of rooms (`roomno > svn.nroom`).
+- `vh_draw_minimap` is still to do.
 - The event handlers are done: they are in `vh_ev_main.c`,
   `vh_ev_dialog.c`, `vh_ev_menu.c` and `vh_ev_objwin.c`, and ask
   `vh_evlogic.c` what a key or a click means.  What is left in them is

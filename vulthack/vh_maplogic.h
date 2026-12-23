@@ -14,6 +14,84 @@
  * the game's tables to know their numbers.
  */
 
+/*
+ * Tiles that stand for a kind of floor or wall.  Which picture is drawn
+ * for them depends on the room and the place (vh_floor_tile,
+ * vh_square_walls).
+ */
+enum special_tiles {
+/* make sure all these are negative to prevent clashes with normal tile numbers */
+    V_TILE_NONE = -1000,
+    V_TILE_WALL_GENERIC,
+    V_TILE_FLOOR_COBBLESTONE,
+    V_TILE_FLOOR_ROUGH,
+    V_TILE_FLOOR_WATER,
+    V_TILE_FLOOR_ICE,
+    V_TILE_FLOOR_LAVA,
+    V_TILE_FLOOR_ROUGH_LIT,
+    V_TILE_FLOOR_AIR,
+    V_TILE_FLOOR_DARK
+};
+
+
+/* a floor style: a pattern of x by y tiles that repeats across the floor */
+struct fstyles {
+    int x;
+    int y;
+    int * array;
+};
+
+struct walls {
+    int north;
+    int east;
+    int south;
+    int west;
+};
+
+struct fedges {
+    int dir[12];
+};
+
+
+enum floorstyles {
+    V_FLOOR_COBBLESTONE,
+    V_FLOOR_ROUGH,
+    V_FLOOR_CERAMIC,
+    V_FLOOR_LAVA,
+    V_FLOOR_WATER,
+    V_FLOOR_ICE,
+    V_FLOOR_MURAL,
+    V_FLOOR_MURAL2,
+    V_FLOOR_CARPET,
+    V_FLOOR_MOSS_COVERED,
+    V_FLOOR_MARBLE,
+    V_FLOOR_ROUGH_LIT,
+    V_FLOOR_AIR,
+    V_FLOOR_DARK,
+    V_FLOOR_STYLE_MAX
+};
+
+enum flooredges {
+    V_FLOOR_EDGE_COBBLESTONE,
+    V_FLOOR_EDGE_MAX
+};
+
+enum wallstyles {
+    V_WALL_BRICK,
+    V_WALL_BRICK_BANNER,
+    V_WALL_BRICK_PAINTING,
+    V_WALL_BRICK_POCKET,
+    V_WALL_BRICK_PILLAR,
+    V_WALL_MARBLE,
+    V_WALL_VINE_COVERED,
+    V_WALL_STUCCO,
+    V_WALL_ROUGH,
+    V_WALL_DARK,
+    V_WALL_LIGHT,
+    V_WALL_STYLE_MAX
+};
+
+
 /* what the glyph the game shows for a square is a picture of */
 enum vh_glyph_kind {
     VH_GLYPH_OTHER,      /* part of the dungeon, or nothing */
@@ -65,6 +143,8 @@ typedef struct {
     int mon_tile;        /* for VH_GLYPH_MONSTER and VH_GLYPH_WARNING */
     unsigned int attr;   /* special attributes of the glyph (pet, ...) */
     int hero_unseen;     /* the hero stands here and cannot see herself */
+    int hero_tile;       /* the hero's own tile if she stands here in view
+                          * and can see herself, or none */
     int floor_obj_tile;  /* the top object lying here in view, or none */
     int glyph_obj_tile;  /* for VH_GLYPH_OBJECT */
     int seen_trap_tile;  /* a trap here that is known and in view, or none */
@@ -136,5 +216,74 @@ extern int vh_square_dirty_rect(int layer, int pixel_x, int pixel_y,
                                 int screen_w, int screen_h,
                                 const vh_tile_box *oldtile, const vh_tile_box *newtile,
                                 int *tl_x, int *tl_y, int *br_x, int *br_y);
+
+
+/*
+ * Drawing the level.  vh_draw_level in vh_map.c goes over the squares in
+ * view twice, floors first and what stands on them second, and asks here
+ * which tiles to draw for each square, in which order.
+ */
+
+/* the map's layers, each indexed [y][x]; column 0 is not part of the map */
+typedef struct {
+    int width, height;
+    int **back, **furniture, **trap, **obj, **mon, **effect;
+    unsigned int **attr;     /* special attributes of the monster */
+    char **dark;             /* VH_SQUARE_LIT ... */
+    char **room;             /* number of the room the square is in, 0: none */
+    unsigned char **deco;    /* carpets and murals: style + 1 in the high
+                              * four bits, position in it in the low four */
+    struct walls **wall;     /* the wall tiles worked out for each square */
+    struct fedges **edge;    /* and the floor edges */
+} vh_mapview;
+
+/* what the choice of styles needs to know about the level */
+typedef struct {
+    int rogue;               /* the Rogue tribute level */
+    int mines;               /* in the Gnomish Mines */
+    int nroom;               /* number of rooms; 0 on a maze level */
+    int dlevel;              /* depth */
+} vh_level_info;
+
+/* the style tables and the tiles the level drawing names itself */
+typedef struct {
+    const struct walls *walls;    /* indexed by enum wallstyles */
+    const struct fedges *edges;   /* indexed by enum flooredges */
+    const struct fstyles *floors; /* indexed by enum floorstyles */
+    int unmapped;
+    int floor_unseen;
+    int off_map;             /* drawn beyond the edge of the map */
+    int highlight;           /* the frame around the square under the pointer */
+} vh_level_tiles;
+
+/* one tile to draw on a square */
+typedef struct {
+    int tile;
+    int shade;               /* VH_SQUARE_LIT ... */
+    int pet;                 /* a monster that is the hero's pet */
+} vh_draw_op;
+
+/* the most tiles one pass draws on a square */
+#define VH_MAX_SQUARE_OPS 16
+
+extern int vh_room_index(const vh_level_info *info, const vh_mapview *map, int x, int y);
+extern int vh_wall_style(const vh_level_info *info, const vh_level_tiles *tiles,
+                         const vh_mapview *map, int floortype,
+                         int wallx, int wally, int floorx, int floory);
+extern int vh_floor_style(const vh_level_info *info, const vh_mapview *map,
+                          int floortype, int x, int y);
+extern int vh_floor_tile(const vh_level_info *info, const vh_level_tiles *tiles,
+                         const vh_mapview *map, int tile, int x, int y);
+extern void vh_square_walls(const vh_level_info *info, const vh_level_tiles *tiles,
+                            const vh_mapview *map, int x, int y, int seen);
+extern void vh_square_edges(const vh_level_tiles *tiles, const vh_mapview *map,
+                            int x, int y);
+
+extern void vh_level_view_range(int win_w, int win_h, int *rows, int *diff, int *sum);
+extern int vh_level_floor_pass(const vh_level_info *info, const vh_level_tiles *tiles,
+                               const vh_mapview *map, int x, int y, int seen,
+                               int highlight_x, int highlight_y, vh_draw_op *ops);
+extern int vh_level_upper_pass(const vh_level_tiles *tiles, const vh_mapview *map,
+                               int x, int y, unsigned int pet_attr, vh_draw_op *ops);
 
 #endif

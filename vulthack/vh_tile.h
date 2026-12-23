@@ -6,6 +6,7 @@
 
 
 #include "hack.h"
+#include "vh_maplogic.h"
 
 
 extern void vh_put_tile_shaded(int x, int y, int tile_id, int shadelevel);
@@ -236,19 +237,8 @@ enum misctiles {
 #define FIGURINE_TO_VTILE(mon_id) ((mon_id) + FIGTILEOFFSET)
 
 
-enum special_tiles {
-/* make sure all these are negative to prevent clashes with normal tile numbers */
-    V_TILE_NONE = -1000,
-    V_TILE_WALL_GENERIC,
-    V_TILE_FLOOR_COBBLESTONE,
-    V_TILE_FLOOR_ROUGH,
-    V_TILE_FLOOR_WATER,
-    V_TILE_FLOOR_ICE,
-    V_TILE_FLOOR_LAVA,
-    V_TILE_FLOOR_ROUGH_LIT,
-    V_TILE_FLOOR_AIR,
-    V_TILE_FLOOR_DARK
-};
+/* enum special_tiles, the floor, wall and edge styles and their structs
+ * are in vh_maplogic.h */
 
 
 struct gametiles {
@@ -257,64 +247,6 @@ struct gametiles {
     int hs_x;
     int hs_y;
 };
-
-struct fstyles {
-    int x;
-    int y;
-    int * array;
-};
-
-struct walls {
-    int north;
-    int east;
-    int south;
-    int west;
-};
-
-struct fedges {
-    int dir[12];
-};
-
-
-enum floorstyles {
-    V_FLOOR_COBBLESTONE,
-    V_FLOOR_ROUGH,
-    V_FLOOR_CERAMIC,
-    V_FLOOR_LAVA,
-    V_FLOOR_WATER,
-    V_FLOOR_ICE,
-    V_FLOOR_MURAL,
-    V_FLOOR_MURAL2,
-    V_FLOOR_CARPET,
-    V_FLOOR_MOSS_COVERED,
-    V_FLOOR_MARBLE,
-    V_FLOOR_ROUGH_LIT,
-    V_FLOOR_AIR,
-    V_FLOOR_DARK,
-    V_FLOOR_STYLE_MAX
-};
-
-enum flooredges {
-    V_FLOOR_EDGE_COBBLESTONE,
-    V_FLOOR_EDGE_MAX
-};
-
-enum wallstyles {
-    V_WALL_BRICK,
-    V_WALL_BRICK_BANNER,
-    V_WALL_BRICK_PAINTING,
-    V_WALL_BRICK_POCKET,
-    V_WALL_BRICK_PILLAR,
-    V_WALL_MARBLE,
-    V_WALL_VINE_COVERED,
-    V_WALL_STUCCO,
-    V_WALL_ROUGH,
-    V_WALL_DARK,
-    V_WALL_LIGHT,
-    V_WALL_STYLE_MAX
-};
-
-
 
 extern struct walls walls_full[];
 extern struct walls walls_half[];
