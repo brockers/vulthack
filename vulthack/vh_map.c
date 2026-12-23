@@ -32,19 +32,6 @@
                                  (typ) == TREE)
 
 
-/* minimap tile types */
-enum {
-    V_MMTILE_NONE,
-    V_MMTILE_FLOOR,
-    V_MMTILE_STAIRS,
-    V_MMTILE_DOOR,
-    V_MMTILE_YOU,
-    V_MMTILE_PET,
-    V_MMTILE_MONSTER,
-    V_MMTILE_MAX
-};
-
-
 /*----------------------------
  * global variables
  *---------------------------- */
@@ -693,91 +680,72 @@ int vh_draw_map(struct window * win)
 
 
 
+/* the tiles the minimap tells apart */
+static void vh_minimap_ask(vh_minimap_tiles *tiles)
+{
+    static const int doors[VH_MM_DOOR_TILES] = {
+        V_MISC_VDOOR_WOOD_OPEN, V_MISC_VDOOR_WOOD_CLOSED,
+        V_MISC_HDOOR_WOOD_OPEN, V_MISC_HDOOR_WOOD_CLOSED,
+        V_MISC_VODBRIDGE, V_MISC_HODBRIDGE,
+        V_MISC_VCDBRIDGE, V_MISC_HCDBRIDGE
+    };
+
+    tiles->unmapped = V_MISC_UNMAPPED_AREA;
+    tiles->stairs[0] = V_MISC_STAIRS_UP;
+    tiles->stairs[1] = V_MISC_STAIRS_DOWN;
+    memcpy(tiles->doors, doors, sizeof doors);
+    tiles->portal = V_MISC_MAGIC_PORTAL;
+    tiles->pet_attr = MG_PET;
+}
+
+
 int vh_draw_minimap(struct window * win)
 {
-    int map_x, map_y, sym;
+    int map_x, map_y, sym, px, py;
     Uint32 * pixels;
-    SDL_Rect destrect = {0, 0, 3, 2};
+    vh_mapview map;
+    vh_level_info info;
+    vh_level_tiles leveltiles;
+    vh_minimap_tiles tiles;
 
-    Uint32 minimap_colors[V_MMTILE_MAX] = {CLR32_BLACK, V_COLOR_MINI_FLOOR, V_COLOR_MINI_STAIRS,
-                                           V_COLOR_MINI_DOOR, V_COLOR_MINI_YOU, CLR32_GREEN, CLR32_RED};
-    
+    Uint32 minimap_colors[VH_MM_MAX] = {CLR32_BLACK, V_COLOR_MINI_FLOOR, V_COLOR_MINI_STAIRS,
+                                        V_COLOR_MINI_DOOR, V_COLOR_MINI_YOU, CLR32_GREEN, CLR32_RED};
+
     if (!win->image)
         return 0;
-        
+
     if (win->background)
         vh_put_img(win->abs_x, win->abs_y, win->background);
 
+    vh_level_ask(&map, &info, &leveltiles);
+    vh_minimap_ask(&tiles);
 
     for (map_y = 0; map_y < V_MAP_HEIGHT; map_y++)
     {
         for (map_x = 1; map_x < V_MAP_WIDTH; map_x++)
         {
-            /* translate the contents of the map into a minimap symbol color */
-            switch(vh_map_back[map_y][map_x])
-            {
-                case V_TILE_WALL_GENERIC:
-                case V_MISC_UNMAPPED_AREA:
-                    sym = V_MMTILE_NONE; break;
-
-                default:
-                    sym = V_MMTILE_FLOOR; break;
-            }
-
-            switch(vh_map_furniture[map_y][map_x])
-            {
-                case V_MISC_STAIRS_UP:
-                case V_MISC_STAIRS_DOWN:
-                    sym = V_MMTILE_STAIRS; break;
-
-                case V_MISC_VDOOR_WOOD_OPEN:
-                case V_MISC_VDOOR_WOOD_CLOSED:
-                case V_MISC_HDOOR_WOOD_OPEN:
-                case V_MISC_HDOOR_WOOD_CLOSED:
-                case V_MISC_VODBRIDGE:
-                case V_MISC_HODBRIDGE:
-                case V_MISC_VCDBRIDGE:
-                case V_MISC_HCDBRIDGE:
-                    sym = V_MMTILE_DOOR; break;
-            }
-
-            if (vh_map_trap[map_y][map_x] == V_MISC_MAGIC_PORTAL)
-                sym = V_MMTILE_STAIRS;
-
-            if (vh_map_mon[map_y][map_x] != V_TILE_NONE)
-            {
-                if (vh_map_specialattr[map_y][map_x] & MG_PET)
-                    sym = V_MMTILE_PET;
-                else
-                    sym = V_MMTILE_MONSTER;
-            }
-
-            if ((map_y == u.uy) && (map_x == u.ux))
-                sym = V_MMTILE_YOU;
+            /* what the square is shown as is worked out in vh_maplogic.c */
+            sym = vh_minimap_sym(&tiles, &map, map_x, map_y, u.ux, u.uy);
 
             /* draw symbols that changed onto the "minimap surface" */
             if (sym != vh_minimap_syms[map_y][map_x])
             {
                 vh_minimap_syms[map_y][map_x] = sym;
 
-                destrect.x = 40 + 2*map_x - 2*map_y;
-                destrect.y = map_x + map_y;
-
-                pixels = win->image->pixels + 
-                         win->image->pitch * (destrect.y+6) + (destrect.x+6) * 4;
+                vh_minimap_pos(map_x, map_y, &px, &py);
 
                 /* A minimap symbol has this shape: _ C _
                  *                                  C C C
                  * where "_" is transparent and "C" is a colored pixel */
 
-                /* row 1: */
-                /* pixels[0] = transparent -> dont write */
+                /* row 1: only the middle pixel */
+                pixels = (Uint32 *)((char *)win->image->pixels +
+                         win->image->pitch * py + px * 4);
                 pixels[1] = minimap_colors[sym];
-                 /* pixels[2] = transparent -> dont write */
 
                 /* row 2 */
-                pixels = win->image->pixels + 
-                         win->image->pitch * (destrect.y+7) + (destrect.x+6) * 4;
+                pixels = (Uint32 *)((char *)win->image->pixels +
+                         win->image->pitch * (py + 1) + px * 4);
                 pixels[0] = minimap_colors[sym];
                 pixels[1] = minimap_colors[sym];
                 pixels[2] = minimap_colors[sym];

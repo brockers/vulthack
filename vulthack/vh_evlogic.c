@@ -16,6 +16,7 @@
 
 #include "vh_evlogic.h"
 #include "vh_win_event.h"
+#include "vh_maplogic.h"
 
 
 /************************************************************
@@ -211,14 +212,14 @@ point vh_parchment_to_map(point mouse, int abs_x, int abs_y,
 int vh_minimap_to_map(point mouse, int abs_x, int abs_y,
                       int map_w, int map_h, point *mappos)
 {
-    int offs_x = mouse.x - abs_x - 6 - 40;
-    int offs_y = mouse.y - abs_y - 6;
+    int offs_x = mouse.x - abs_x - VH_MINIMAP_X0;
+    int offs_y = mouse.y - abs_y - VH_MINIMAP_Y0;
 
     mappos->x = ( offs_x + 2*offs_y)/4;
     mappos->y = (-offs_x + 2*offs_y)/4;
 
-    return !(mappos->x < 1 || mappos->x > map_w ||
-             mappos->y < 0 || mappos->y > map_h);
+    return !(mappos->x < 1 || mappos->x >= map_w ||
+             mappos->y < 0 || mappos->y >= map_h);
 }
 
 

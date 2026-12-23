@@ -1318,6 +1318,159 @@ static void test_upper_pass_walls(void)
 }
 
 
+/************************************************************
+ * the minimap
+ ************************************************************/
+
+enum { T_STAIR_UP = 1001, T_STAIR_DOWN, T_DOOR0, T_PORTAL = 1020, T_ALTAR, T_PIT };
+#define PET 0x08
+
+static vh_minimap_tiles mtiles;
+
+static void fresh_minimap(void)
+{
+    int i;
+
+    fresh_level();
+    mtiles.unmapped = T_UNMAPPED;
+    mtiles.stairs[0] = T_STAIR_UP;
+    mtiles.stairs[1] = T_STAIR_DOWN;
+    for (i = 0; i < VH_MM_DOOR_TILES; i++)
+        mtiles.doors[i] = T_DOOR0 + i;
+    mtiles.portal = T_PORTAL;
+    mtiles.pet_attr = PET;
+}
+
+#define MM(x, y) vh_minimap_sym(&mtiles, &map, x, y, 2, 2)
+
+static void test_minimap_ground(void)
+{
+    int i;
+
+    fresh_minimap();
+
+    /* nothing known, and solid rock */
+    map.back[4][5] = T_UNMAPPED;
+    CHECK_INT(MM(5, 4), VH_MM_NONE);
+    map.back[4][5] = V_TILE_WALL_GENERIC;
+    CHECK_INT(MM(5, 4), VH_MM_NONE);
+
+    /* anything else is somewhere to walk */
+    map.back[4][5] = V_TILE_FLOOR_COBBLESTONE;
+    CHECK_INT(MM(5, 4), VH_MM_FLOOR);
+    map.back[4][5] = V_TILE_FLOOR_WATER;
+    CHECK_INT(MM(5, 4), VH_MM_FLOOR);
+
+    /* stairs, doors and drawbridges, whatever is under them */
+    map.furniture[4][5] = T_STAIR_UP;
+    CHECK_INT(MM(5, 4), VH_MM_STAIRS);
+    map.furniture[4][5] = T_STAIR_DOWN;
+    CHECK_INT(MM(5, 4), VH_MM_STAIRS);
+    for (i = 0; i < VH_MM_DOOR_TILES; i++)
+    {
+        map.furniture[4][5] = T_DOOR0 + i;
+        CHECK_INT(MM(5, 4), VH_MM_DOOR);
+    }
+    map.back[4][5] = V_TILE_WALL_GENERIC;
+    CHECK_INT(MM(5, 4), VH_MM_DOOR);
+
+    /* other furniture does not show */
+    map.furniture[4][5] = T_ALTAR;
+    CHECK_INT(MM(5, 4), VH_MM_NONE);
+    map.back[4][5] = V_TILE_FLOOR_COBBLESTONE;
+    CHECK_INT(MM(5, 4), VH_MM_FLOOR);
+
+    /* a magic portal is shown like stairs, other traps are not shown */
+    map.trap[4][5] = T_PIT;
+    CHECK_INT(MM(5, 4), VH_MM_FLOOR);
+    map.trap[4][5] = T_PORTAL;
+    CHECK_INT(MM(5, 4), VH_MM_STAIRS);
+    map.furniture[4][5] = T_DOOR0;
+    CHECK_INT(MM(5, 4), VH_MM_STAIRS);
+    done_level();
+}
+
+
+static void test_minimap_creatures(void)
+{
+    fresh_minimap();
+    map.back[4][5] = V_TILE_FLOOR_COBBLESTONE;
+    map.furniture[4][5] = T_STAIR_DOWN;
+    map.trap[4][5] = T_PORTAL;
+
+    /* a monster hides what it stands on */
+    map.mon[4][5] = 500;
+    CHECK_INT(MM(5, 4), VH_MM_MONSTER);
+    map.attr[4][5] = PET | 0x01;
+    CHECK_INT(MM(5, 4), VH_MM_PET);
+    map.attr[4][5] = 0x01;
+    CHECK_INT(MM(5, 4), VH_MM_MONSTER);
+
+    /* a monster remembered where nothing else is known */
+    map.back[6][7] = T_UNMAPPED;
+    map.mon[6][7] = 500;
+    CHECK_INT(MM(7, 6), VH_MM_MONSTER);
+
+    /* the hero wins over everything, also when her own tile is not on
+     * the square (unseen, or covered by a gas cloud) */
+    map.back[2][2] = T_UNMAPPED;
+    CHECK_INT(MM(2, 2), VH_MM_YOU);
+    map.mon[2][2] = 500;
+    map.attr[2][2] = PET;
+    map.furniture[2][2] = T_STAIR_UP;
+    CHECK_INT(MM(2, 2), VH_MM_YOU);
+    /* only on her square */
+    map.back[2][3] = V_TILE_FLOOR_COBBLESTONE;
+    map.back[3][2] = V_TILE_FLOOR_COBBLESTONE;
+    CHECK_INT(MM(3, 2), VH_MM_FLOOR);
+    CHECK_INT(MM(2, 3), VH_MM_FLOOR);
+    done_level();
+}
+
+
+static void test_minimap_rim(void)
+{
+    fresh_minimap();
+    fill(0, 0, MW - 1, MH - 1, V_TILE_FLOOR_COBBLESTONE, -1);
+
+    /* column 0 is not part of the map */
+    CHECK_INT(MM(0, 4), VH_MM_NONE);
+    CHECK_INT(vh_minimap_sym(&mtiles, &map, 0, 4, 0, 4), VH_MM_NONE);
+    CHECK_INT(MM(1, 0), VH_MM_FLOOR);
+    CHECK_INT(MM(MW - 1, MH - 1), VH_MM_FLOOR);
+    CHECK_INT(MM(MW, 4), VH_MM_NONE);
+    CHECK_INT(MM(5, MH), VH_MM_NONE);
+    CHECK_INT(MM(5, -1), VH_MM_NONE);
+    done_level();
+}
+
+
+static void test_minimap_pos(void)
+{
+    int px, py;
+
+    vh_minimap_pos(0, 0, &px, &py);
+    CHECK_INT(px, VH_MINIMAP_X0);
+    CHECK_INT(py, VH_MINIMAP_Y0);
+    /* one square east is two pixels right and one down, one south two left
+     * and one down */
+    vh_minimap_pos(1, 0, &px, &py);
+    CHECK_INT(px, 48);
+    CHECK_INT(py, 7);
+    vh_minimap_pos(1, 1, &px, &py);
+    CHECK_INT(px, 46);
+    CHECK_INT(py, 8);
+    /* the corners of a NetHack map stay right of and below the window's
+     * frame of six pixels: the symbol is drawn from px to px + 2 */
+    vh_minimap_pos(1, 20, &px, &py);
+    CHECK_INT(px, 8);
+    vh_minimap_pos(79, 0, &px, &py);
+    CHECK_INT(px, 204);
+    vh_minimap_pos(79, 20, &px, &py);
+    CHECK_INT(py, 105);
+}
+
+
 int main(void)
 {
     RUN(test_floor_in_view);
@@ -1349,6 +1502,11 @@ int main(void)
     RUN(test_floor_pass_walls);
     RUN(test_upper_pass);
     RUN(test_upper_pass_walls);
+
+    RUN(test_minimap_ground);
+    RUN(test_minimap_creatures);
+    RUN(test_minimap_rim);
+    RUN(test_minimap_pos);
 
     return vtest_done();
 }

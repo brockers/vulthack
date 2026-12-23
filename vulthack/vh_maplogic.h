@@ -286,4 +286,39 @@ extern int vh_level_floor_pass(const vh_level_info *info, const vh_level_tiles *
 extern int vh_level_upper_pass(const vh_level_tiles *tiles, const vh_mapview *map,
                                int x, int y, unsigned int pet_attr, vh_draw_op *ops);
 
+
+/* ---- the minimap ---- */
+
+/* what a square is shown as on the minimap */
+enum vh_minimap_sym {
+    VH_MM_NONE,
+    VH_MM_FLOOR,
+    VH_MM_STAIRS,
+    VH_MM_DOOR,
+    VH_MM_YOU,
+    VH_MM_PET,
+    VH_MM_MONSTER,
+    VH_MM_MAX
+};
+
+/* the tiles the minimap tells apart */
+#define VH_MM_STAIR_TILES 2
+#define VH_MM_DOOR_TILES 8
+typedef struct {
+    int unmapped;
+    int stairs[VH_MM_STAIR_TILES];
+    int doors[VH_MM_DOOR_TILES];     /* doors and drawbridges */
+    int portal;                      /* the trap shown like stairs */
+    unsigned int pet_attr;           /* the attribute bit of a pet */
+} vh_minimap_tiles;
+
+/* Square (x, y) of the map is drawn at (2x - 2y, x + y) from this point of
+ * the minimap's window, as a symbol three pixels wide and two high. */
+#define VH_MINIMAP_X0 46
+#define VH_MINIMAP_Y0 6
+
+extern int vh_minimap_sym(const vh_minimap_tiles *tiles, const vh_mapview *map,
+                          int x, int y, int hero_x, int hero_y);
+extern void vh_minimap_pos(int x, int y, int *px, int *py);
+
 #endif

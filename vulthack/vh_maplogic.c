@@ -668,3 +668,61 @@ int vh_level_upper_pass(const vh_level_tiles *tiles, const vh_mapview *map,
 
     return n;
 }
+
+
+/************************************************************
+ * the minimap
+ ************************************************************/
+
+static int vh_tile_in(int tile, const int *list, int n)
+{
+    int i;
+
+    for (i = 0; i < n; i++)
+        if (list[i] == tile)
+            return 1;
+    return 0;
+}
+
+
+/* What square (x, y) is shown as on the minimap.  The later of these wins:
+ * floor, stairs or door, magic portal, monster or pet, the hero. */
+int vh_minimap_sym(const vh_minimap_tiles *tiles, const vh_mapview *map,
+                   int x, int y, int hero_x, int hero_y)
+{
+    int sym, back, furniture;
+
+    if (x < 1 || x >= map->width || y < 0 || y >= map->height)
+        return VH_MM_NONE;
+
+    back = map->back[y][x];
+    furniture = map->furniture[y][x];
+
+    sym = (back == V_TILE_WALL_GENERIC || back == tiles->unmapped)
+          ? VH_MM_NONE : VH_MM_FLOOR;
+
+    if (vh_tile_in(furniture, tiles->stairs, VH_MM_STAIR_TILES))
+        sym = VH_MM_STAIRS;
+    else if (vh_tile_in(furniture, tiles->doors, VH_MM_DOOR_TILES))
+        sym = VH_MM_DOOR;
+
+    if (map->trap[y][x] == tiles->portal)
+        sym = VH_MM_STAIRS;
+
+    if (map->mon[y][x] != V_TILE_NONE)
+        sym = (map->attr[y][x] & tiles->pet_attr) ? VH_MM_PET : VH_MM_MONSTER;
+
+    if (x == hero_x && y == hero_y)
+        sym = VH_MM_YOU;
+
+    return sym;
+}
+
+
+/* The top left corner, in the minimap's window, of the symbol of square
+ * (x, y).  vh_minimap_to_map in vh_evlogic.c is the way back. */
+void vh_minimap_pos(int x, int y, int *px, int *py)
+{
+    *px = VH_MINIMAP_X0 + 2*x - 2*y;
+    *py = VH_MINIMAP_Y0 + x + y;
+}

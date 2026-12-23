@@ -334,6 +334,13 @@ static void test_minimap_to_map(void)
     CHECK_INT(vh_minimap_to_map(at(46, 6), 0, 0, 80, 21, &p), 0);
     CHECK_INT(vh_minimap_to_map(at(46 - 2*30, 6 + 30), 0, 0, 80, 21, &p), 0);
     CHECK_INT(vh_minimap_to_map(at(46 + 2*90, 6 + 90), 0, 0, 80, 21, &p), 0);
+
+    /* the last column and row are on the map, the ones after them are not */
+    CHECK_INT(vh_minimap_to_map(at(46 + 2*79 - 2*20, 6 + 79 + 20), 0, 0, 80, 21, &p), 1);
+    CHECK_INT(p.x, 79);
+    CHECK_INT(p.y, 20);
+    CHECK_INT(vh_minimap_to_map(at(46 + 2*80 - 2*10, 6 + 80 + 10), 0, 0, 80, 21, &p), 0);
+    CHECK_INT(vh_minimap_to_map(at(46 + 2*40 - 2*21, 6 + 40 + 21), 0, 0, 80, 21, &p), 0);
 }
 
 

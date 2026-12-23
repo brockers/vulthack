@@ -63,7 +63,9 @@ returns the decision as data and another draws it.
     the game's rooms directly.  It would move with a list of rooms as
     its argument.  It reads one room past the last when its counter
     lands on the number of rooms (`roomno > svn.nroom`).
-- `vh_draw_minimap` is still to do.
+- `vh_draw_minimap` is done.  `vh_maplogic.c` says what a square is
+  shown as (`vh_minimap_sym`) and where (`vh_minimap_pos`);
+  `vh_draw_minimap` sets the pixels.
 - The event handlers are done: they are in `vh_ev_main.c`,
   `vh_ev_dialog.c`, `vh_ev_menu.c` and `vh_ev_objwin.c`, and ask
   `vh_evlogic.c` what a key or a click means.  What is left in them is
