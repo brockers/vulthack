@@ -180,6 +180,113 @@ static void test_rects_overlap(void)
 }
 
 
+static void test_rect_intersect(void)
+{
+    vh_rect r = { -1, -1, -1, -1 };
+
+    CHECK_INT(vh_rect_intersect(0, 0, 100, 50, 60, 20, 100, 100, &r), 1);
+    CHECK_INT(r.x, 60);
+    CHECK_INT(r.y, 20);
+    CHECK_INT(r.w, 40);
+    CHECK_INT(r.h, 30);
+
+    /* one inside the other */
+    CHECK_INT(vh_rect_intersect(10, 10, 5, 5, 0, 0, 100, 100, &r), 1);
+    CHECK_INT(r.x, 10);
+    CHECK_INT(r.w, 5);
+
+    /* apart, and only touching: nothing, and *out is left alone */
+    r.x = 77;
+    CHECK_INT(vh_rect_intersect(0, 0, 10, 10, 20, 0, 10, 10, &r), 0);
+    CHECK_INT(vh_rect_intersect(0, 0, 10, 10, 10, 0, 10, 10, &r), 0);
+    CHECK_INT(vh_rect_intersect(0, 0, 10, 10, 0, 10, 10, 10, &r), 0);
+    CHECK_INT(r.x, 77);
+}
+
+
+static void test_invalid_list(void)
+{
+    int x1, y1, x2, y2;
+
+    vh_invalid_reset();
+    CHECK_INT(vh_invalid_count(), 0);
+    CHECK_INT(vh_invalid_overlaps(0, 0, 1000, 1000), 0);
+    CHECK_INT(vh_invalid_bounds(&x1, &y1, &x2, &y2), 0);
+
+    vh_invalid_add(100, 100, 50, 40);
+    CHECK_INT(vh_invalid_count(), 1);
+    CHECK_INT(vh_invalid_rects()[0].x, 100);
+    CHECK_INT(vh_invalid_rects()[0].h, 40);
+
+    /* the same again, and one inside it, add nothing */
+    vh_invalid_add(100, 100, 50, 40);
+    CHECK_INT(vh_invalid_count(), 1);
+    vh_invalid_add(110, 110, 10, 10);
+    vh_invalid_add(100, 100, 50, 10);
+    CHECK_INT(vh_invalid_count(), 1);
+
+    /* one beside it is added */
+    vh_invalid_add(300, 20, 10, 10);
+    CHECK_INT(vh_invalid_count(), 2);
+
+    /* one that holds a known one takes its place */
+    vh_invalid_add(90, 90, 100, 100);
+    CHECK_INT(vh_invalid_count(), 2);
+    CHECK_INT(vh_invalid_rects()[0].x, 90);
+    CHECK_INT(vh_invalid_rects()[0].w, 100);
+    CHECK_INT(vh_invalid_rects()[1].x, 300);
+
+    CHECK_INT(vh_invalid_overlaps(0, 0, 95, 95), 1);
+    CHECK_INT(vh_invalid_overlaps(305, 25, 100, 100), 1);
+    CHECK_INT(vh_invalid_overlaps(0, 0, 90, 90), 0);
+    CHECK_INT(vh_invalid_overlaps(200, 100, 50, 50), 0);
+
+    /* the rectangle around them all */
+    CHECK_INT(vh_invalid_bounds(&x1, &y1, &x2, &y2), 1);
+    CHECK_INT(x1, 90);
+    CHECK_INT(y1, 20);
+    CHECK_INT(x2, 310);
+    CHECK_INT(y2, 190);
+
+    vh_invalid_reset();
+    CHECK_INT(vh_invalid_count(), 0);
+    CHECK_PTR(vh_invalid_rects(), NULL);
+    CHECK_INT(vh_invalid_overlaps(0, 0, 1000, 1000), 0);
+}
+
+
+static void test_invalid_many(void)
+{
+    int i, x1, y1, x2, y2;
+
+    /* more than one block of the list */
+    vh_invalid_reset();
+    for (i = 0; i < 100; i++)
+        vh_invalid_add(i * 20, i * 10, 5, 5);
+    CHECK_INT(vh_invalid_count(), 100);
+    CHECK_INT(vh_invalid_rects()[99].x, 1980);
+    CHECK_INT(vh_invalid_bounds(&x1, &y1, &x2, &y2), 1);
+    CHECK_INT(x1, 0);
+    CHECK_INT(y1, 0);
+    CHECK_INT(x2, 1985);
+    CHECK_INT(y2, 995);
+
+    /* left of and above the screen's corner counts as well; one without
+     * a size does not */
+    vh_invalid_reset();
+    vh_invalid_add(5000, 5000, 0, 10);
+    CHECK_INT(vh_invalid_bounds(&x1, &y1, &x2, &y2), 0);
+    vh_invalid_add(-30, -20, 10, 10);
+    CHECK_INT(vh_invalid_bounds(&x1, &y1, &x2, &y2), 1);
+    CHECK_INT(x1, -30);
+    CHECK_INT(y1, -20);
+    CHECK_INT(x2, -20);
+    CHECK_INT(y2, -10);
+
+    vh_invalid_reset();
+}
+
+
 static void test_menu_accelerators(void)
 {
     char used[128] = "";
@@ -1187,6 +1294,9 @@ int main(void)
     RUN(test_offscreen_squares_are_pinned);
     RUN(test_square_is_central);
     RUN(test_rects_overlap);
+    RUN(test_rect_intersect);
+    RUN(test_invalid_list);
+    RUN(test_invalid_many);
     RUN(test_menu_accelerators);
     RUN(test_travel_goes_on);
     RUN(test_travel_standing_still);

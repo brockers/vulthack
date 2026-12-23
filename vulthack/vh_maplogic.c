@@ -5,6 +5,7 @@
  * it touches.  See vh_maplogic.h.  Nothing here may use SDL or the game.
  */
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "vh_maplogic.h"
@@ -669,6 +670,174 @@ int vh_level_upper_pass(const vh_level_tiles *tiles, const vh_mapview *map,
         n = vh_op_add(ops, n, wall->east, map->dark[y][x + 1], 0);
 
     return n;
+}
+
+
+/************************************************************
+ * the map's layers and the part of them to draw again
+ ************************************************************/
+
+static void *vh_grid_alloc(int width, int height, size_t size)
+{
+    void **rows = calloc(height, sizeof(void *));
+    int y;
+
+    if (!rows)
+        return NULL;
+
+    for (y = 0; y < height; y++)
+        if (!(rows[y] = calloc(width, size)))
+        {
+            while (y-- > 0)
+                free(rows[y]);
+            free(rows);
+            return NULL;
+        }
+
+    return rows;
+}
+
+
+static void vh_grid_free(void *grid, int height)
+{
+    void **rows = grid;
+    int y;
+
+    if (!rows)
+        return;
+    for (y = 0; y < height; y++)
+        free(rows[y]);
+    free(rows);
+}
+
+
+/* Make the layers of a map of the given size.  They are zeroed; call
+ * vh_mapview_reset to make them a level nothing is known of.  Returns 0,
+ * with nothing allocated, if there is not enough memory. */
+int vh_mapview_alloc(vh_mapview *map, int width, int height)
+{
+    memset(map, 0, sizeof(*map));
+    map->width = width;
+    map->height = height;
+
+    map->back = vh_grid_alloc(width, height, sizeof(int));
+    map->furniture = vh_grid_alloc(width, height, sizeof(int));
+    map->trap = vh_grid_alloc(width, height, sizeof(int));
+    map->obj = vh_grid_alloc(width, height, sizeof(int));
+    map->mon = vh_grid_alloc(width, height, sizeof(int));
+    map->effect = vh_grid_alloc(width, height, sizeof(int));
+    map->attr = vh_grid_alloc(width, height, sizeof(unsigned int));
+    map->dark = vh_grid_alloc(width, height, sizeof(char));
+    map->room = vh_grid_alloc(width, height, sizeof(char));
+    map->deco = vh_grid_alloc(width, height, sizeof(unsigned char));
+    map->wall = vh_grid_alloc(width, height, sizeof(struct walls));
+    map->edge = vh_grid_alloc(width, height, sizeof(struct fedges));
+    map->glyph = vh_grid_alloc(width, height, sizeof(int));
+    map->minimap = vh_grid_alloc(width, height, sizeof(char));
+
+    if (!map->back || !map->furniture || !map->trap || !map->obj ||
+        !map->mon || !map->effect || !map->attr || !map->dark ||
+        !map->room || !map->deco || !map->wall || !map->edge ||
+        !map->glyph || !map->minimap)
+    {
+        vh_mapview_free(map);
+        return 0;
+    }
+
+    return 1;
+}
+
+
+/* Make the map one of a level nothing is known of: every square is
+ * unmapped, dark and empty, in no room, with the given glyph. */
+void vh_mapview_reset(const vh_mapview *map, int unmapped, int glyph)
+{
+    int x, y;
+
+    for (y = 0; y < map->height; y++)
+        for (x = 0; x < map->width; x++)
+        {
+            map->back[y][x] = unmapped;
+            map->furniture[y][x] = V_TILE_NONE;
+            map->trap[y][x] = V_TILE_NONE;
+            map->obj[y][x] = V_TILE_NONE;
+            map->mon[y][x] = V_TILE_NONE;
+            map->effect[y][x] = V_TILE_NONE;
+            map->attr[y][x] = 0;
+            map->dark[y][x] = VH_SQUARE_DARK;
+            map->room[y][x] = 0;
+            map->deco[y][x] = 0;
+            vh_walls_clear(&map->wall[y][x]);
+            vh_edges_clear(&map->edge[y][x]);
+            map->glyph[y][x] = glyph;
+            map->minimap[y][x] = VH_MM_NONE;
+        }
+}
+
+
+void vh_mapview_free(vh_mapview *map)
+{
+    vh_grid_free(map->back, map->height);
+    vh_grid_free(map->furniture, map->height);
+    vh_grid_free(map->trap, map->height);
+    vh_grid_free(map->obj, map->height);
+    vh_grid_free(map->mon, map->height);
+    vh_grid_free(map->effect, map->height);
+    vh_grid_free(map->attr, map->height);
+    vh_grid_free(map->dark, map->height);
+    vh_grid_free(map->room, map->height);
+    vh_grid_free(map->deco, map->height);
+    vh_grid_free(map->wall, map->height);
+    vh_grid_free(map->edge, map->height);
+    vh_grid_free(map->glyph, map->height);
+    vh_grid_free(map->minimap, map->height);
+    memset(map, 0, sizeof(*map));
+}
+
+
+/* nothing to draw again */
+void vh_clip_reset(vh_cliprect *clip)
+{
+    clip->tl_x = 999999;
+    clip->tl_y = 999999;
+    clip->br_x = 0;
+    clip->br_y = 0;
+}
+
+
+/* make the rectangle cover this one too */
+void vh_clip_add(vh_cliprect *clip, int tl_x, int tl_y, int br_x, int br_y)
+{
+    if (tl_x < clip->tl_x)
+        clip->tl_x = tl_x;
+    if (tl_y < clip->tl_y)
+        clip->tl_y = tl_y;
+    if (br_x > clip->br_x)
+        clip->br_x = br_x;
+    if (br_y > clip->br_y)
+        clip->br_y = br_y;
+}
+
+
+/* The rectangle to draw in when the map window, at (win_x, win_y), is
+ * drawn.  With everything set (the view moved, or the hero is engulfed)
+ * that is the window.  Otherwise it is what was collected, which is
+ * widened to the window as well: see TODO.md, the walls of a square depend
+ * on its neighbours.  Returns 0 if it is beside the window. */
+int vh_clip_for_draw(vh_cliprect *clip, int win_x, int win_y,
+                     int win_w, int win_h, int everything)
+{
+    if (everything)
+    {
+        clip->tl_x = win_x;
+        clip->tl_y = win_y;
+        clip->br_x = win_x + win_w;
+        clip->br_y = win_y + win_h;
+    }
+    else
+        vh_clip_add(clip, 0, 0, win_x + win_w - 1, win_y + win_h - 1);
+
+    return clip->tl_x < win_x + win_w && clip->tl_y < win_y + win_h;
 }
 
 

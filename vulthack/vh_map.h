@@ -82,6 +82,7 @@ extern char * vh_map_square_description(point target, int include_seen);
 extern int vh_draw_level(struct window * win);
 extern int vh_draw_map(struct window * win);
 extern int vh_draw_minimap(struct window * win);
+extern void vh_map_reset(void);
 extern void vh_print_glyph(winid, coordxy, coordxy, const glyph_info *, const glyph_info *);
 extern int vh_object_to_tile(int mon_id, int x, int y, struct obj *in_obj);
 extern int vh_obfuscate_object(int obj_id);

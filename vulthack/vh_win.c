@@ -34,9 +34,6 @@
 
 
 
-static SDL_Rect * vh_invrects = NULL;
-static int vh_invrects_num = 0;
-static int vh_invrects_max = 0;
 
 
 /*********************************/
@@ -742,7 +739,7 @@ static int vh_event_dispatcher_core(vh_input * event, void * result, struct wind
 
     /* refresh all regions (except mouse & tt) needing a refresh here,
         * do NOT do so in draw() functions */
-    if (redraw || vh_invrects_num)
+    if (redraw || vh_invalid_count())
         vh_refresh_window_region();
 
     if (redraw || event->type != VH_TIMEREVENT ||
@@ -2377,7 +2374,7 @@ void vh_check_enhance(void)
 void vh_update_background(struct window * win)
 {
     int i;
-    int x1, y1, x2, y2;
+    vh_rect part;
     SDL_Rect src, dst;
 
     /* no stored background and autobg is off: do nothing */
@@ -2394,123 +2391,55 @@ void vh_update_background(struct window * win)
 
     /* find the intersection between all invalid regions and the window so that
      * only actually invalid parts of the background get updated */
-    for (i = 0; i < vh_invrects_num; i++)
+    for (i = 0; i < vh_invalid_count(); i++)
     {
-        if (win->abs_x > (vh_invrects[i].x + vh_invrects[i].w) ||
-            win->abs_y > (vh_invrects[i].y + vh_invrects[i].h) ||
-            (win->abs_x + win->w) < vh_invrects[i].x ||
-            (win->abs_y + win->h) < vh_invrects[i].y)
+        const vh_rect *inv = &vh_invalid_rects()[i];
+
+        if (!vh_rect_intersect(win->abs_x, win->abs_y, win->w, win->h,
+                               inv->x, inv->y, inv->w, inv->h, &part))
             continue;
 
-        x1 = (win->abs_x > vh_invrects[i].x) ? win->abs_x : vh_invrects[i].x;
-        y1 = (win->abs_y > vh_invrects[i].y) ? win->abs_y : vh_invrects[i].y;
-        x2 = (win->abs_x + win->w > vh_invrects[i].x + vh_invrects[i].w) ?
-                vh_invrects[i].x + vh_invrects[i].w : win->abs_x + win->w;
-        y2 = (win->abs_y + win->h > vh_invrects[i].y + vh_invrects[i].h) ?
-                vh_invrects[i].y + vh_invrects[i].h : win->abs_y + win->h;
+        src.x = part.x;
+        src.y = part.y;
+        src.w = part.w;
+        src.h = part.h;
 
-        if (x1 < x2 && y1 < y2)
-        {
-            src.x = x1;
-            src.y = y1;
-            src.w = x2 - x1;
-            src.h = y2 - y1;
+        dst.x = part.x - win->abs_x;
+        dst.y = part.y - win->abs_y;
+        dst.w = src.w;
+        dst.h = src.h;
 
-            dst.x = x1 - win->abs_x;
-            dst.y = y1 - win->abs_y;
-            dst.w = src.w;
-            dst.h = src.h;
-
-            vh_blit(vh_screen, &src, win->background, &dst);
-        }
+        vh_blit(vh_screen, &src, win->background, &dst);
     }
 }
 
 
 
+/* The list of invalid rectangles is kept in vh_util.c. */
 void vh_invalidate_region(int x , int y, int w, int h)
 {
-    int i;
-
-    /* look at known invalid rects */
-    for (i = 0; i < vh_invrects_num; i++)
-    {
-        if (x > vh_invrects[i].x &&
-            y > vh_invrects[i].y &&
-            x + w < vh_invrects[i].x + vh_invrects[i].w &&
-            y + h < vh_invrects[i].y + vh_invrects[i].h)
-            /* new invalid region is fully inside an already known one */
-            return;
-
-        else if (x < vh_invrects[i].x &&
-                 y < vh_invrects[i].y &&
-                 x + w > vh_invrects[i].x + vh_invrects[i].w &&
-                 y + h > vh_invrects[i].y + vh_invrects[i].h)
-                 /* old invalid region is fully inside new one;
-                  * stop searching here and reuse this entry in the array */
-            break;
-    }
-
-    if (i >= vh_invrects_max)
-    {
-        vh_invrects = realloc(vh_invrects, (vh_invrects_max + 16) * sizeof(SDL_Rect));
-        vh_invrects_max += 16;
-    }
-
-    if (i == vh_invrects_num)
-        vh_invrects_num++;
-
-    vh_invrects[i].x = x;
-    vh_invrects[i].y = y;
-    vh_invrects[i].w = w;
-    vh_invrects[i].h = h;
+    vh_invalid_add(x, y, w, h);
 }
 
 
 /* refresh invalid regions */
 void vh_refresh_window_region(void)
 {
-    int x1 = 9999, y1 = 9999, x2 = 0, y2 = 0;
-    int i;
+    int x1, y1, x2, y2;
 
-    /* find the bounding rectangla around all invalid rects */
-    for (i = 0; i < vh_invrects_num; i++)
-    {
-        x1 = (x1 < vh_invrects[i].x) ? x1 : vh_invrects[i].x;
-        y1 = (y1 < vh_invrects[i].y) ? y1 : vh_invrects[i].y;
-
-        x2 = (x2 > (vh_invrects[i].x + vh_invrects[i].w)) ?
-            x2 : (vh_invrects[i].x + vh_invrects[i].w);
-        y2 = (y2 > (vh_invrects[i].y + vh_invrects[i].h)) ?
-            y2 : (vh_invrects[i].y + vh_invrects[i].h);
-    }
-
-    /* refresh the bounding rect */
-    if (x1 < x2 && y1 < y2)
+    /* refresh the bounding rectangle around all invalid rects */
+    if (vh_invalid_bounds(&x1, &y1, &x2, &y2))
         vh_refresh_region(x1, y1, x2, y2);
 
     /* there are now 0 invalid rects */
-    if (vh_invrects)
-        free(vh_invrects);
-
-    vh_invrects = NULL;
-    vh_invrects_num = 0;
-    vh_invrects_max = 0;
+    vh_invalid_reset();
 }
 
 
 /* determine whether a window intersects an invalid region */
 int vh_intersects_invalid(struct window * win)
 {
-    int i;
-
-    for (i = 0; i < vh_invrects_num; i++)
-        if (vh_rects_overlap(win->abs_x, win->abs_y, win->w, win->h,
-                                   vh_invrects[i].x, vh_invrects[i].y,
-                                   vh_invrects[i].w, vh_invrects[i].h))
-            return 1;
-
-    return 0;
+    return vh_invalid_overlaps(win->abs_x, win->abs_y, win->w, win->h);
 }
 
 

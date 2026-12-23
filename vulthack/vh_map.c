@@ -38,21 +38,12 @@
 
 int vh_view_x, vh_view_y;  /* Centre of displayed map area */
 
-/* Map window contents, as Vulthack tile IDs */
-static int ** vh_map_glyph = NULL;                /* real glyph representation of map */
-static int ** vh_map_back = NULL;      /* background (floors, walls, pools, moats, ...) */
-static int ** vh_map_furniture = NULL; /* furniture (stairs, altars, fountains, ...) */
-static int ** vh_map_trap = NULL;      /* traps */
-static int ** vh_map_obj = NULL;       /* topmost object */
-static int ** vh_map_specialeff = NULL;   /* special effects: zap, engulf, explode */
-static int ** vh_map_mon = NULL;       /* monster tile ID */
-static unsigned int ** vh_map_specialattr = NULL; /* special attributes, we use them to highlight the pet */
-static unsigned char ** vh_map_deco = NULL;     /* positions of murals and carpets */
+/* Map window contents, as Vulthack tile IDs: one layer for each kind of
+ * thing on a square.  The layers are made and reset in vh_maplogic.c. */
+static vh_mapview vh_map;
 static int vh_map_swallow = V_TILE_NONE; /* the engulf tile, if any */
 
 static SDL_Surface * vh_map_symbols[V_MAX_MAP_SYMBOLS]; /* Map parchment symbols */
-
-static char ** vh_minimap_syms = NULL;
 
 
 static int * vh_tilemap_engulf;
@@ -60,18 +51,14 @@ static int * vh_tilemap_engulf;
 /* pointer to full height, half height or transparent walltile array */
 struct walls * walltiles = NULL;
 
-/* Map window contents, as Vulthack tiles */
-static struct walls ** vh_maptile_wall = NULL; /* Custom (combination) wall style for each square */
-static struct fedges ** vh_maptile_floor_edge = NULL; /* Custom floor edge style for each square */
+/* the part of the map window to draw again */
+static vh_cliprect vh_map_clip;
 
-static char ** vh_map_tile_is_dark = NULL;
-static char ** vh_room_indices = NULL;           /* packed room numbers and deco ids */
-
-
-static int vh_map_clip_tl_x = 999999;
-static int vh_map_clip_tl_y = 999999;
-static int vh_map_clip_br_x = 0;
-static int vh_map_clip_br_y = 0;
+/* what vh_draw_level drew last: the level and the centre of the view */
+static struct {
+    int dnum, dlevel;
+    int view_x, view_y;
+} vh_map_drawn = { -1, -1, -1, -1 };
 
 int vh_map_draw_msecs = 0;
 int vh_map_draw_lastmove = 0;
@@ -238,7 +225,7 @@ static void vh_print_glyph_internal(winid window, coordxy x, coordxy y, int glyp
 
 int vh_init_map(void)
 {
-    int i, j;
+    int i;
     SDL_Surface * image;
 
     /* select wall style */
@@ -255,77 +242,10 @@ int vh_init_map(void)
     }
 
     /* Initialize map */
-    vh_map_glyph       = malloc(V_MAP_HEIGHT * sizeof(int *));
-    vh_map_back        = malloc(V_MAP_HEIGHT * sizeof(int *));
-    vh_map_obj         = malloc(V_MAP_HEIGHT * sizeof(int *));
-    vh_map_trap        = malloc(V_MAP_HEIGHT * sizeof(int *));
-    vh_map_furniture   = malloc(V_MAP_HEIGHT * sizeof(int *));
-    vh_map_specialeff  = malloc(V_MAP_HEIGHT * sizeof(int *));
-    vh_map_mon         = malloc(V_MAP_HEIGHT * sizeof(int *));
-    vh_map_specialattr = malloc(V_MAP_HEIGHT * sizeof(unsigned int**));
-    vh_map_deco        = malloc(V_MAP_HEIGHT * sizeof(unsigned char *));
-
-    vh_maptile_wall       = malloc(V_MAP_HEIGHT*sizeof(struct walls *));
-    vh_maptile_floor_edge = malloc(V_MAP_HEIGHT*sizeof(struct fedges *));
-
-    vh_map_tile_is_dark = malloc(V_MAP_HEIGHT*sizeof(char *));
-    vh_room_indices     = malloc(V_MAP_HEIGHT*sizeof(char *));
-
-    vh_minimap_syms     = malloc(V_MAP_HEIGHT*sizeof(char *));
-
-    if ((!vh_map_back) || (!vh_map_obj) || (!vh_map_trap) || (!vh_map_glyph) ||
-        (!vh_map_furniture) || (!vh_map_mon) || (!vh_map_specialeff) ||
-        (!vh_maptile_wall) || (!vh_maptile_floor_edge) || (!vh_map_deco) ||
-        (!vh_map_specialattr) || (!vh_room_indices))
+    if (!vh_mapview_alloc(&vh_map, V_MAP_WIDTH, V_MAP_HEIGHT))
         vh_bail("Out of memory");
 
-    for (i = 0; i < V_MAP_HEIGHT; i++)
-    {
-        vh_map_glyph[i]       = malloc(V_MAP_WIDTH * sizeof(int));
-        vh_map_back[i]        = malloc(V_MAP_WIDTH * sizeof(int));
-        vh_map_obj[i]         = malloc(V_MAP_WIDTH * sizeof(int));
-        vh_map_trap[i]        = malloc(V_MAP_WIDTH * sizeof(int));
-        vh_map_furniture[i]   = malloc(V_MAP_WIDTH * sizeof(int));
-        vh_map_specialeff[i]  = malloc(V_MAP_WIDTH * sizeof(int));
-        vh_map_mon[i]         = malloc(V_MAP_WIDTH * sizeof(int));
-        vh_map_specialattr[i] = malloc(V_MAP_WIDTH * sizeof(unsigned int));
-        vh_map_deco[i]        = malloc(V_MAP_WIDTH * sizeof(unsigned char));
-
-        vh_maptile_wall[i]       = malloc(V_MAP_WIDTH*sizeof(struct walls));
-        vh_maptile_floor_edge[i] = malloc(V_MAP_WIDTH*sizeof(struct fedges));
-
-        vh_map_tile_is_dark[i] = malloc(V_MAP_WIDTH*sizeof(char));
-        vh_room_indices[i] = malloc(V_MAP_WIDTH*sizeof(char));
-
-        vh_minimap_syms[i] = malloc(V_MAP_WIDTH*sizeof(char));
-
-        if ((!vh_map_back[i]) || (!vh_map_obj[i]) || (!vh_map_trap[i]) ||
-            (!vh_map_furniture[i]) || (!vh_map_mon[i]) || (!vh_map_specialeff[i]) ||
-            (!vh_maptile_wall[i]) || (!vh_maptile_floor_edge[i]) || (!vh_map_deco[i]) ||
-            (!vh_map_specialattr[i]) || (!vh_room_indices[i]))
-            vh_bail("Out of memory");
-
-        for (j = 0; j < V_MAP_WIDTH; j++)
-        {
-            vh_map_glyph[i][j] = NO_GLYPH;  
-            vh_map_back[i][j] = V_MISC_UNMAPPED_AREA;
-            vh_map_obj[i][j] = V_TILE_NONE;
-            vh_map_trap[i][j] = V_TILE_NONE;
-            vh_map_furniture[i][j] = V_TILE_NONE;
-            vh_map_specialeff[i][j] = V_TILE_NONE;
-            vh_map_mon[i][j] = V_TILE_NONE;
-            vh_map_specialattr[i][j] = 0;
-            vh_map_deco[i][j] = 0;
-            vh_room_indices[i][j] = 0;
-            vh_map_tile_is_dark[i][j] = 2;
-            vh_clear_walls(i,j);
-
-            vh_minimap_syms[i][j] = 0;
-        }
-    }
-
-    vh_view_x = V_MAP_WIDTH/2;
-    vh_view_y = V_MAP_HEIGHT/2;
+    vh_map_reset();
 
 
     /* Load map symbols */
@@ -352,44 +272,28 @@ int vh_init_map(void)
 
 
 
+/* Put everything the map remembers back to how it is at the start: a
+ * level nothing is known of, seen from its middle, nothing drawn yet. */
+void vh_map_reset(void)
+{
+    vh_mapview_reset(&vh_map, V_MISC_UNMAPPED_AREA, NO_GLYPH);
+    vh_clip_reset(&vh_map_clip);
+
+    vh_map_drawn.dnum = vh_map_drawn.dlevel = -1;
+    vh_map_drawn.view_x = vh_map_drawn.view_y = -1;
+
+    vh_view_x = V_MAP_WIDTH/2;
+    vh_view_y = V_MAP_HEIGHT/2;
+
+    vh_map_swallow = V_TILE_NONE;
+}
+
+
 void vh_destroy_map(void)
 {
     int i;
 
-    /* free the row arrays */
-    for (i = 0; i < V_MAP_HEIGHT; i++)
-    {
-        free (vh_map_glyph[i]);
-        free (vh_map_back[i]);
-        free (vh_map_obj[i]);
-        free (vh_map_trap[i]);
-        free (vh_map_furniture[i]);
-        free (vh_map_specialeff[i]);
-        free (vh_map_mon[i]);
-        free (vh_map_specialattr[i]);
-        free (vh_map_deco[i]);
-        free (vh_maptile_wall[i]);
-        free (vh_maptile_floor_edge[i]);
-        free (vh_map_tile_is_dark[i]);
-        free (vh_room_indices[i]);
-
-        free(vh_minimap_syms[i]);
-    }
-
-    free (vh_map_glyph);
-    free (vh_map_back);
-    free (vh_map_obj);
-    free (vh_map_trap);
-    free (vh_map_furniture);
-    free (vh_map_specialeff);
-    free (vh_map_mon);
-    free (vh_map_specialattr);
-    free (vh_map_deco);
-    free (vh_maptile_wall);
-    free (vh_maptile_floor_edge);
-    free (vh_map_tile_is_dark);
-    free (vh_room_indices);
-    free (vh_minimap_syms);
+    vh_mapview_free(&vh_map);
 
     /* free the map symbols */
     for (i = 0; i < V_MAX_MAP_SYMBOLS; i++)
@@ -409,20 +313,7 @@ void vh_destroy_map(void)
  * level, and the style tables.  Nothing is decided here. */
 static void vh_level_ask(vh_mapview *map, vh_level_info *info, vh_level_tiles *tiles)
 {
-    map->width = V_MAP_WIDTH;
-    map->height = V_MAP_HEIGHT;
-    map->back = vh_map_back;
-    map->furniture = vh_map_furniture;
-    map->trap = vh_map_trap;
-    map->obj = vh_map_obj;
-    map->mon = vh_map_mon;
-    map->effect = vh_map_specialeff;
-    map->attr = vh_map_specialattr;
-    map->dark = vh_map_tile_is_dark;
-    map->room = vh_room_indices;
-    map->deco = vh_map_deco;
-    map->wall = vh_maptile_wall;
-    map->edge = vh_maptile_floor_edge;
+    *map = vh_map;
 
     info->rogue = 0;
 #ifdef REINCARNATION
@@ -459,47 +350,27 @@ int vh_draw_level(struct window * win)
     
     unsigned long startticks = SDL_GetTicks();
 
-    static int cur_dnum = -1;
-    static int cur_dlevel = -1;
-    static int prev_cx = -1;
-    static int prev_cy = -1;
-
     /* a level in another branch may have the same number */
-    if (cur_dnum != u.uz.dnum || cur_dlevel != u.uz.dlevel)
+    if (vh_map_drawn.dnum != u.uz.dnum || vh_map_drawn.dlevel != u.uz.dlevel)
     {
         vh_init_floor_decors(10);
-        cur_dnum = u.uz.dnum;
-        cur_dlevel = u.uz.dlevel;
+        vh_map_drawn.dnum = u.uz.dnum;
+        vh_map_drawn.dlevel = u.uz.dlevel;
     }
 
-
-    if (prev_cx != vh_view_x ||
-        prev_cy != vh_view_y ||
-        vh_map_swallow != V_TILE_NONE)
-    {
-        vh_map_clip_tl_x = win->abs_x;
-        vh_map_clip_tl_y = win->abs_y;
-        vh_map_clip_br_x = win->abs_x + win->w;
-        vh_map_clip_br_y = win->abs_y + win->h;
-    }
-    else
-    {
-        vh_map_clip_tl_x = min(vh_map_clip_tl_x, 0);
-        vh_map_clip_tl_y = min(vh_map_clip_tl_y, 0);
-        vh_map_clip_br_x = max(vh_map_clip_br_x, win->abs_x + win->w - 1);
-        vh_map_clip_br_y = max(vh_map_clip_br_y, win->abs_y + win->h - 1);
-    }
-
-    if (vh_map_clip_tl_x >= win->w + win->abs_x || vh_map_clip_tl_y >= win->h + win->abs_y)
+    if (!vh_clip_for_draw(&vh_map_clip, win->abs_x, win->abs_y, win->w, win->h,
+                          vh_map_drawn.view_x != vh_view_x ||
+                          vh_map_drawn.view_y != vh_view_y ||
+                          vh_map_swallow != V_TILE_NONE))
         /* nothing changed onscreen */
         return 1;
 
-    prev_cx = vh_view_x;
-    prev_cy = vh_view_y;
+    vh_map_drawn.view_x = vh_view_x;
+    vh_map_drawn.view_y = vh_view_y;
 
     /* Only draw on map area */
-    vh_set_draw_region(vh_map_clip_tl_x, vh_map_clip_tl_y,
-                             vh_map_clip_br_x, vh_map_clip_br_y);
+    vh_set_draw_region(vh_map_clip.tl_x, vh_map_clip.tl_y,
+                             vh_map_clip.br_x, vh_map_clip.br_y);
 
     /* If swallowed draw ONLY the engulf tile and the player! */
     if (u.uswallow && vh_map_swallow != V_TILE_NONE)
@@ -514,11 +385,11 @@ int vh_draw_level(struct window * win)
         vh_put_tile(x, y, vh_map_swallow);
 
         /* player */
-        vh_put_tile(x, y, vh_map_mon[u.uy][u.ux]);
+        vh_put_tile(x, y, vh_map.mon[u.uy][u.ux]);
 
-        vh_invalidate_region(vh_map_clip_tl_x, vh_map_clip_tl_y,
-                                   vh_map_clip_br_x - vh_map_clip_tl_x,
-                                   vh_map_clip_br_y - vh_map_clip_tl_y);
+        vh_invalidate_region(vh_map_clip.tl_x, vh_map_clip.tl_y,
+                                   vh_map_clip.br_x - vh_map_clip.tl_x,
+                                   vh_map_clip.br_y - vh_map_clip.tl_y);
         return 1;
     }
     else
@@ -607,21 +478,18 @@ int vh_draw_level(struct window * win)
                 x = map_centre_x + V_MAP_XMOD*(__j - __i);
                 y = map_centre_y + V_MAP_YMOD*(__j + __i);
 
-                vh_put_tilehighlight(x, y, vh_map_obj[i][j]);
+                vh_put_tilehighlight(x, y, vh_map.obj[i][j]);
             }
         }
     }
     /* Restore drawing region */
     vh_set_draw_region(0, 0, vh_screen->w-1, vh_screen->h-1);
 
-    vh_invalidate_region(vh_map_clip_tl_x, vh_map_clip_tl_y,
-                               vh_map_clip_br_x - vh_map_clip_tl_x,
-                               vh_map_clip_br_y - vh_map_clip_tl_y);
+    vh_invalidate_region(vh_map_clip.tl_x, vh_map_clip.tl_y,
+                               vh_map_clip.br_x - vh_map_clip.tl_x,
+                               vh_map_clip.br_y - vh_map_clip.tl_y);
 
-    vh_map_clip_tl_x = 999999;
-    vh_map_clip_tl_y = 999999;
-    vh_map_clip_br_x = 0;
-    vh_map_clip_br_y = 0;
+    vh_clip_reset(&vh_map_clip);
 
     vh_tilecache_age();
 
@@ -658,15 +526,15 @@ int vh_draw_map(struct window * win)
     for (i = 0; i < V_MAP_HEIGHT; i++)
         for (j = 1; j < V_MAP_WIDTH; j++)
         {
-            if (vh_map_glyph[i][j] != NO_GLYPH &&
-                (vh_map_glyph[i][j] != GLYPH_UNEXPLORED ||
-                (levl[j][i].seenv && vh_map_tile_is_dark[i][j] == 2))) {
+            if (vh_map.glyph[i][j] != NO_GLYPH &&
+                (vh_map.glyph[i][j] != GLYPH_UNEXPLORED ||
+                (levl[j][i].seenv && vh_map.dark[i][j] == 2))) {
                 /* the core knows which tile of its tile set shows a glyph;
                  * the parchment symbols are a small copy of that set */
                 glyph_info glyphinfo;
                 int tileidx;
 
-                map_glyphinfo(j, i, vh_map_glyph[i][j], 0, &glyphinfo);
+                map_glyphinfo(j, i, vh_map.glyph[i][j], 0, &glyphinfo);
                 tileidx = glyphinfo.gm.tileidx;
                 if (tileidx >= 0 && tileidx < V_MAX_MAP_SYMBOLS && vh_map_symbols[tileidx])
                     vh_put_img(
@@ -731,9 +599,9 @@ int vh_draw_minimap(struct window * win)
             sym = vh_minimap_sym(&tiles, &map, map_x, map_y, u.ux, u.uy);
 
             /* draw symbols that changed onto the "minimap surface" */
-            if (sym != vh_minimap_syms[map_y][map_x])
+            if (sym != vh_map.minimap[map_y][map_x])
             {
-                vh_minimap_syms[map_y][map_x] = sym;
+                vh_map.minimap[map_y][map_x] = sym;
 
                 vh_minimap_pos(map_x, map_y, &px, &py);
 
@@ -771,10 +639,7 @@ void vh_map_force_redraw(void)
     struct window * win = vh_get_window(0);
     win->need_redraw = 1;
 
-    vh_map_clip_tl_x = 0;
-    vh_map_clip_tl_y = 0;
-    vh_map_clip_br_x = win->w;
-    vh_map_clip_br_y = win->h;
+    vh_clip_add(&vh_map_clip, 0, 0, win->w, win->h);
 }
 
 
@@ -789,18 +654,18 @@ void vh_clear_map()
     for (i = 0; i < V_MAP_HEIGHT; i++)
         for (j = 0; j < V_MAP_WIDTH; j++)
         {
-            vh_map_tile_is_dark[i][j] = 2;
+            vh_map.dark[i][j] = 2;
             /* ideally this is what we'd do to clear background:
-            * vh_map_back[i][j] = V_MISC_UNMAPPED_AREA;
+            * vh_map.back[i][j] = V_MISC_UNMAPPED_AREA;
             * unfortunately doing so breaks dark tiles in rooms... */
             vh_print_glyph_internal(0, j, i, GLYPH_UNEXPLORED);
-            vh_map_trap[i][j] = V_TILE_NONE;
-            vh_map_furniture[i][j] = V_TILE_NONE;
-            vh_map_obj[i][j] = V_TILE_NONE;
-            vh_map_mon[i][j] = V_TILE_NONE;
-            vh_map_specialeff[i][j] = V_TILE_NONE;
-            vh_map_specialattr[i][j] = 0;
-            vh_map_glyph[i][j] = GLYPH_UNEXPLORED;
+            vh_map.trap[i][j] = V_TILE_NONE;
+            vh_map.furniture[i][j] = V_TILE_NONE;
+            vh_map.obj[i][j] = V_TILE_NONE;
+            vh_map.mon[i][j] = V_TILE_NONE;
+            vh_map.effect[i][j] = V_TILE_NONE;
+            vh_map.attr[i][j] = 0;
+            vh_map.glyph[i][j] = GLYPH_UNEXPLORED;
 
             vh_clear_floor_edges(i, j);
             vh_clear_walls(i, j);
@@ -810,10 +675,7 @@ void vh_clear_map()
 
 void vh_add_to_clipregion(int tl_x, int tl_y, int br_x, int br_y)
 {
-    vh_map_clip_tl_x = min(vh_map_clip_tl_x, tl_x);
-    vh_map_clip_tl_y = min(vh_map_clip_tl_y, tl_y);
-    vh_map_clip_br_x = max(vh_map_clip_br_x, br_x);
-    vh_map_clip_br_y = max(vh_map_clip_br_y, br_y);
+    vh_clip_add(&vh_map_clip, tl_x, tl_y, br_x, br_y);
 }
 
 
@@ -855,9 +717,9 @@ static void vh_set_map_data(int ** data_array, int x, int y, int newval, int for
     pixel_x = (map->w / 2) + V_MAP_XMOD*(x - y + vh_view_y - vh_view_x);
     pixel_y = (map->h / 2) + V_MAP_YMOD*(x + y - vh_view_y - vh_view_x);
 
-    if (data_array == vh_map_back)
+    if (data_array == vh_map.back)
         layer = VH_LAYER_BACK;
-    else if (data_array == vh_map_mon)
+    else if (data_array == vh_map.mon)
         layer = VH_LAYER_MON;
 
     /* asked first without the tiles, so that none are loaded for squares
@@ -1068,7 +930,7 @@ static void vh_print_glyph_internal(winid window, coordxy x, coordxy y, int glyp
             vh_print_glyph_internal(window, x, y, memglyph);
     }
 
-    vh_map_glyph[y][x] = glyph;
+    vh_map.glyph[y][x] = glyph;
 
     /* check wether we are swallowed, if so, return, because nothing but the swallow graphic will be drawn anyway */
     if (glyph_is_swallow(glyph))
@@ -1078,48 +940,48 @@ static void vh_print_glyph_internal(winid window, coordxy x, coordxy y, int glyp
         return;
     }
 
-    old.back = vh_map_back[y][x];
-    old.furniture = vh_map_furniture[y][x];
-    old.trap = vh_map_trap[y][x];
-    old.obj = vh_map_obj[y][x];
-    old.mon = vh_map_mon[y][x];
-    old.effect = vh_map_specialeff[y][x];
-    old.dark = vh_map_tile_is_dark[y][x];
-    old.attr = vh_map_specialattr[y][x];
+    old.back = vh_map.back[y][x];
+    old.furniture = vh_map.furniture[y][x];
+    old.trap = vh_map.trap[y][x];
+    old.obj = vh_map.obj[y][x];
+    old.mon = vh_map.mon[y][x];
+    old.effect = vh_map.effect[y][x];
+    old.dark = vh_map.dark[y][x];
+    old.attr = vh_map.attr[y][x];
 
     vh_square_ask(x, y, glyph, &facts);
     vh_square_decide(&facts, &vh_square_named_tiles, &old, &change);
 
     /* the hero who cannot see herself has no glyph: remember her own */
     if (facts.hero_unseen)
-        vh_map_glyph[y][x] = monnum_to_glyph(u.umonnum, flags.female ? FEMALE : MALE);
+        vh_map.glyph[y][x] = monnum_to_glyph(u.umonnum, flags.female ? FEMALE : MALE);
 
-    vh_map_specialattr[y][x] = change.sq.attr;
-    vh_map_tile_is_dark[y][x] = change.sq.dark;
+    vh_map.attr[y][x] = change.sq.attr;
+    vh_map.dark[y][x] = change.sq.dark;
 
     /* what is under a lowered drawbridge that ends here */
     if (change.set_west)
-        vh_set_map_data(vh_map_back, x-1, y, change.under_tile, change.force);
+        vh_set_map_data(vh_map.back, x-1, y, change.under_tile, change.force);
     if (change.set_north)
-        vh_set_map_data(vh_map_back, x, y-1, change.under_tile, change.force);
+        vh_set_map_data(vh_map.back, x, y-1, change.under_tile, change.force);
 
     /* write new map data */
-    vh_set_map_data(vh_map_mon, x, y, change.sq.mon, change.force);
-    vh_set_map_data(vh_map_obj, x, y, change.sq.obj, change.force);
-    vh_set_map_data(vh_map_trap, x, y, change.sq.trap, change.force);
-    vh_set_map_data(vh_map_specialeff, x, y, change.sq.effect, change.force);
-    vh_set_map_data(vh_map_furniture, x, y, change.sq.furniture, change.force);
-    vh_set_map_data(vh_map_back, x, y, change.sq.back, change.force);
+    vh_set_map_data(vh_map.mon, x, y, change.sq.mon, change.force);
+    vh_set_map_data(vh_map.obj, x, y, change.sq.obj, change.force);
+    vh_set_map_data(vh_map.trap, x, y, change.sq.trap, change.force);
+    vh_set_map_data(vh_map.effect, x, y, change.sq.effect, change.force);
+    vh_set_map_data(vh_map.furniture, x, y, change.sq.furniture, change.force);
+    vh_set_map_data(vh_map.back, x, y, change.sq.back, change.force);
 }
 
 
 
 static void vh_clear_walls(int y, int x)
 {
-    vh_maptile_wall[y][x].west = V_TILE_NONE;
-    vh_maptile_wall[y][x].north = V_TILE_NONE;
-    vh_maptile_wall[y][x].east = V_TILE_NONE;
-    vh_maptile_wall[y][x].south = V_TILE_NONE;
+    vh_map.wall[y][x].west = V_TILE_NONE;
+    vh_map.wall[y][x].north = V_TILE_NONE;
+    vh_map.wall[y][x].east = V_TILE_NONE;
+    vh_map.wall[y][x].south = V_TILE_NONE;
 }
 
 
@@ -1128,7 +990,7 @@ static void vh_clear_floor_edges(int y, int x)
 {
     int i;
     for (i = 0; i < 12; i++)
-        vh_maptile_floor_edge[y][x].dir[i] = V_TILE_NONE;
+        vh_map.edge[y][x].dir[i] = V_TILE_NONE;
 }
 
 
@@ -1189,7 +1051,7 @@ char * vh_map_square_description(point target, int include_seen)
        return NULL;
 
     /* All of monsters, objects, traps and furniture get descriptions */
-    if ((vh_map_mon[target.y][target.x] != V_TILE_NONE))
+    if ((vh_map.mon[target.y][target.x] != V_TILE_NONE))
     {
         out_str = malloc(BUFSZ);
         out_str[0] = '\0';
@@ -1214,7 +1076,7 @@ char * vh_map_square_description(point target, int include_seen)
         }
         return out_str;
     }
-    else if (vh_map_obj[target.y][target.x] != V_TILE_NONE)
+    else if (vh_map.obj[target.y][target.x] != V_TILE_NONE)
     {
         out_str = malloc(BUFSZ);
         look_buf[0] = '\0';
@@ -1236,8 +1098,8 @@ char * vh_map_square_description(point target, int include_seen)
 
         return out_str;
     }
-    else if ((vh_map_trap[target.y][target.x] != V_TILE_NONE) ||
-             (vh_map_furniture[target.y][target.x] != V_TILE_NONE))
+    else if ((vh_map.trap[target.y][target.x] != V_TILE_NONE) ||
+             (vh_map.furniture[target.y][target.x] != V_TILE_NONE))
     {
         out_str = malloc(BUFSZ);
         lookat(target.x, target.y, out_str, monbuf);
@@ -1277,15 +1139,15 @@ int vh_get_map_action(point mappos)
         return V_ACTION_TRAVEL;
 
     /* Monster on target square */
-    if (vh_map_mon[mappos.y][mappos.x] != V_TILE_NONE &&
+    if (vh_map.mon[mappos.y][mappos.x] != V_TILE_NONE &&
         (u.ux != mappos.x || u.uy != mappos.y))
         return V_ACTION_MOVE_HERE;
 
     /* Object on target square */
-    if (vh_map_obj[mappos.y][mappos.x] != V_TILE_NONE &&
+    if (vh_map.obj[mappos.y][mappos.x] != V_TILE_NONE &&
         u.ux == mappos.x && u.uy == mappos.y)
     {
-        mapglyph_offset = vh_map_obj[mappos.y][mappos.x];
+        mapglyph_offset = vh_map.obj[mappos.y][mappos.x];
         switch(mapglyph_offset - OBJTILEOFFSET)
         {
             case LARGE_BOX:
@@ -1299,10 +1161,10 @@ int vh_get_map_action(point mappos)
     }
 
     /* map feature on target square */
-    if (vh_map_furniture[mappos.y][mappos.x] != V_TILE_NONE)
+    if (vh_map.furniture[mappos.y][mappos.x] != V_TILE_NONE)
     {
         if ((u.ux == mappos.x) && (u.uy == mappos.y))
-            switch (vh_map_furniture[mappos.y][mappos.x])
+            switch (vh_map.furniture[mappos.y][mappos.x])
             {
                 case V_MISC_STAIRS_DOWN:
                 case V_MISC_LADDER_DOWN:
@@ -1317,7 +1179,7 @@ int vh_get_map_action(point mappos)
             }
 
         else
-            switch (vh_map_furniture[mappos.y][mappos.x])
+            switch (vh_map.furniture[mappos.y][mappos.x])
             {
                 case V_MISC_VDOOR_WOOD_CLOSED:
                 case V_MISC_HDOOR_WOOD_CLOSED:
@@ -1332,12 +1194,12 @@ int vh_get_map_action(point mappos)
     /* default action for adjacent squares (nonadjacent squares were handled further up)*/
     /* a boulder is pushed by stepping into it; travel will not do that,
      * because the game does not push boulders while running */
-    if (vh_map_obj[mappos.y][mappos.x] == OBJTILEOFFSET + BOULDER)
+    if (vh_map.obj[mappos.y][mappos.x] == OBJTILEOFFSET + BOULDER)
         return V_ACTION_MOVE_HERE;
 
     /* if the square contains an object and there is no monster ther, use trvel after all
      * to suppress the messegebox listing the objects */
-    if (vh_map_obj[mappos.y][mappos.x] && !svl.level.monsters[mappos.x][mappos.y])
+    if (vh_map.obj[mappos.y][mappos.x] && !svl.level.monsters[mappos.x][mappos.y])
         return V_ACTION_TRAVEL;
 
     if (u.ux != mappos.x || u.uy != mappos.y)
@@ -1386,7 +1248,7 @@ int vh_get_map_contextmenu(point mappos)
     }
 
     /* monster options */
-    else if (vh_map_mon[mappos. y][mappos. x] != V_TILE_NONE)
+    else if (vh_map.mon[mappos. y][mappos. x] != V_TILE_NONE)
         if ((abs(u.ux-mappos. x) <= 1) && (abs(u.uy-mappos. y) <= 1))
         {
             vh_create_button(menu, "Chat", V_ACTION_CHAT);
@@ -1396,10 +1258,10 @@ int vh_get_map_contextmenu(point mappos)
 
 
     /* Add object options: */
-    if (vh_map_obj[mappos. y][mappos. x] != V_TILE_NONE &&
+    if (vh_map.obj[mappos. y][mappos. x] != V_TILE_NONE &&
         (abs(u.ux-mappos. x) <= 1 && abs(u.uy-mappos. y) <= 1))
     {
-        mapglyph_offset =  vh_map_obj[mappos. y][mappos. x];
+        mapglyph_offset =  vh_map.obj[mappos. y][mappos. x];
         switch(mapglyph_offset - OBJTILEOFFSET)
         {
             /* containers have special options */
@@ -1436,10 +1298,10 @@ int vh_get_map_contextmenu(point mappos)
 
 
     /* Add location options: */
-    if (vh_map_furniture[mappos. y][mappos. x] != V_TILE_NONE &&
+    if (vh_map.furniture[mappos. y][mappos. x] != V_TILE_NONE &&
         abs(u.ux-mappos. x) <= 1 && abs(u.uy-mappos. y) <= 1)
     {
-        switch(vh_map_furniture[mappos. y][mappos. x])
+        switch(vh_map.furniture[mappos. y][mappos. x])
         {
             case V_MISC_STAIRS_DOWN: case V_MISC_LADDER_DOWN:
                 if ((u.ux == mappos. x) && (u.uy == mappos. y))
@@ -1489,7 +1351,7 @@ int vh_get_map_contextmenu(point mappos)
     }
 
     /* (known) traps */
-    if (vh_map_trap[mappos. y][mappos. x] != V_TILE_NONE)
+    if (vh_map.trap[mappos. y][mappos. x] != V_TILE_NONE)
     {
         vh_create_button(menu, "Untrap", V_ACTION_UNTRAP);
         if ((u.ux != mappos. x) || (u.uy != mappos. y))
@@ -1498,7 +1360,7 @@ int vh_get_map_contextmenu(point mappos)
     }
 
     /* move to and look will work for every (mapped) square */
-    if (vh_map_back[mappos. y][mappos. x] != V_TILE_NONE)
+    if (vh_map.back[mappos. y][mappos. x] != V_TILE_NONE)
     {
         if ((u.ux != mappos. x) || (u.uy != mappos. y))    
             vh_create_button(menu, "Move here", V_ACTION_TRAVEL);
@@ -1611,33 +1473,33 @@ int vh_get_map_cursor(point mappos)
          return V_CURSOR_TARGET_HELP;
 
     /* monsters and objects get a red circle */
-    if (vh_map_mon[mappos.y][mappos.x] != V_TILE_NONE &&
+    if (vh_map.mon[mappos.y][mappos.x] != V_TILE_NONE &&
         ((mappos.x != u.ux) || (mappos.y != u.uy)))
         return V_CURSOR_TARGET_RED;
 
-    if (vh_map_obj[mappos.y][mappos.x] != V_TILE_NONE)  
+    if (vh_map.obj[mappos.y][mappos.x] != V_TILE_NONE)  
         return V_CURSOR_TARGET_RED;
 
     /* other valid visible locations  */
-    if (vh_map_back[mappos.y][mappos.x] != V_TILE_NONE)  
+    if (vh_map.back[mappos.y][mappos.x] != V_TILE_NONE)  
     {
         /* Closed doors get an 'open door' cursor */
-        if ((vh_map_furniture[mappos.y][mappos.x] == V_MISC_VDOOR_WOOD_CLOSED) ||
-            (vh_map_furniture[mappos.y][mappos.x] == V_MISC_HDOOR_WOOD_CLOSED))
+        if ((vh_map.furniture[mappos.y][mappos.x] == V_MISC_VDOOR_WOOD_CLOSED) ||
+            (vh_map.furniture[mappos.y][mappos.x] == V_MISC_HDOOR_WOOD_CLOSED))
             return V_CURSOR_OPENDOOR;
 
         /* Stairs and ladders get a 'stairs' cursor */
-        if ((vh_map_furniture[mappos.y][mappos.x] == V_MISC_STAIRS_UP) ||
-            (vh_map_furniture[mappos.y][mappos.x] == V_MISC_STAIRS_DOWN) ||
-            (vh_map_furniture[mappos.y][mappos.x] == V_MISC_LADDER_UP) ||
-            (vh_map_furniture[mappos.y][mappos.x] == V_MISC_LADDER_DOWN))
+        if ((vh_map.furniture[mappos.y][mappos.x] == V_MISC_STAIRS_UP) ||
+            (vh_map.furniture[mappos.y][mappos.x] == V_MISC_STAIRS_DOWN) ||
+            (vh_map.furniture[mappos.y][mappos.x] == V_MISC_LADDER_UP) ||
+            (vh_map.furniture[mappos.y][mappos.x] == V_MISC_LADDER_DOWN))
             return V_CURSOR_STAIRS;
 
         /* Fountains get a 'goblet' cursor */
-        if (vh_map_furniture[mappos.y][mappos.x] == V_MISC_FOUNTAIN)
+        if (vh_map.furniture[mappos.y][mappos.x] == V_MISC_FOUNTAIN)
             return V_CURSOR_GOBLET;
 
-        if (vh_map_back[mappos.y][mappos.x] != V_TILE_WALL_GENERIC)
+        if (vh_map.back[mappos.y][mappos.x] != V_TILE_WALL_GENERIC)
             return V_CURSOR_TARGET_GREEN;
     }
 

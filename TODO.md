@@ -73,10 +73,15 @@ returns the decision as data and another draws it.
   `vh_perform_map_action` in `vh_map.c`, which need the game (step 3).
 - Menu and dialog layout calls SDL_ttf for text widths.  Pass the measuring
   function in, so that a test can supply fixed widths.
-- The state these functions share is in file-level globals (the map layer
-  arrays, `vh_view_x`/`_y`, the invalid-rectangle list).  Give each
-  group a reset function for the tests, as `vh_wintree_destroy` does
-  for the window table.
+- The state these functions share has reset functions now.  The invalid
+  rectangles are in `vh_util.c` (`vh_invalid_reset`).  The map's layers
+  are one `vh_mapview`, made and reset in `vh_maplogic.c`
+  (`vh_mapview_reset`), as is the clip rectangle (`vh_clip_reset`).
+  `vh_map_reset` in `vh_map.c` resets those and what else the map
+  remembers (`vh_view_x`/`_y`, the level and view drawn last, the engulf
+  tile); the harness of step 3 can call it between tests.  Still not
+  reset by it: the minimap's surface, the highlight under the pointer,
+  and the message and window state in `vh_win.c`.
 
 This is the riskiest step, because it rewrites drawing code that only a
 person looking at the screen can check.  Do it one function at a time and

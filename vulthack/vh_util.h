@@ -31,6 +31,21 @@ extern int vh_square_is_central(int map_x, int map_y, int view_x, int view_y,
                                       int screen_w, int screen_h);
 extern int vh_rects_overlap(int ax, int ay, int aw, int ah,
                                   int bx, int by, int bw, int bh);
+
+/* ---- the parts of the screen that need to be shown again ---- */
+
+typedef struct {
+    int x, y, w, h;
+} vh_rect;
+
+extern int vh_rect_intersect(int ax, int ay, int aw, int ah,
+                             int bx, int by, int bw, int bh, vh_rect *out);
+extern void vh_invalid_add(int x, int y, int w, int h);
+extern int vh_invalid_count(void);
+extern const vh_rect *vh_invalid_rects(void);
+extern int vh_invalid_overlaps(int x, int y, int w, int h);
+extern int vh_invalid_bounds(int *x1, int *y1, int *x2, int *y2);
+extern void vh_invalid_reset(void);
 extern int vh_find_menu_accelerator(char *used_accelerators);
 
 /* A menu entry can have two texts: a short one that is shown, and a long

@@ -702,26 +702,6 @@ static vh_mapview map;
 static vh_level_info info;
 static vh_level_tiles ltiles;
 
-static void *grid(size_t size)
-{
-    void **rows = malloc(MH * sizeof(void *));
-    int y;
-
-    for (y = 0; y < MH; y++)
-        rows[y] = calloc(MW, size);
-    return rows;
-}
-
-static void free_grid(void *g)
-{
-    void **rows = g;
-    int y;
-
-    for (y = 0; y < MH; y++)
-        free(rows[y]);
-    free(rows);
-}
-
 /* a level of ordinary rooms where nothing is known yet */
 static void fresh_level(void)
 {
@@ -747,32 +727,12 @@ static void fresh_level(void)
     }
     floortable[V_FLOOR_CARPET].x = 3;
 
-    map.width = MW;
-    map.height = MH;
-    map.back = grid(sizeof(int));
-    map.furniture = grid(sizeof(int));
-    map.trap = grid(sizeof(int));
-    map.obj = grid(sizeof(int));
-    map.mon = grid(sizeof(int));
-    map.effect = grid(sizeof(int));
-    map.attr = grid(sizeof(unsigned int));
-    map.dark = grid(sizeof(char));
-    map.room = grid(sizeof(char));
-    map.deco = grid(sizeof(unsigned char));
-    map.wall = grid(sizeof(struct walls));
-    map.edge = grid(sizeof(struct fedges));
-
+    vh_mapview_alloc(&map, MW, MH);
+    vh_mapview_reset(&map, T_UNMAPPED, 0);
+    /* lit, unless a test says otherwise */
     for (y = 0; y < MH; y++)
         for (x = 0; x < MW; x++)
-        {
-            map.back[y][x] = T_UNMAPPED;
-            map.furniture[y][x] = map.trap[y][x] = map.obj[y][x] = V_TILE_NONE;
-            map.mon[y][x] = map.effect[y][x] = V_TILE_NONE;
-            map.wall[y][x].west = map.wall[y][x].north = V_TILE_NONE;
-            map.wall[y][x].east = map.wall[y][x].south = V_TILE_NONE;
-            for (i = 0; i < 12; i++)
-                map.edge[y][x].dir[i] = V_TILE_NONE;
-        }
+            map.dark[y][x] = VH_SQUARE_LIT;
 
     info.rogue = 0;
     info.mines = 0;
@@ -790,10 +750,7 @@ static void fresh_level(void)
 
 static void done_level(void)
 {
-    free_grid(map.back); free_grid(map.furniture); free_grid(map.trap);
-    free_grid(map.obj); free_grid(map.mon); free_grid(map.effect);
-    free_grid(map.attr); free_grid(map.dark); free_grid(map.room);
-    free_grid(map.deco); free_grid(map.wall); free_grid(map.edge);
+    vh_mapview_free(&map);
 }
 
 /* fill a rectangle of the back layer, and of the room numbers if room is not -1 */
@@ -1319,6 +1276,127 @@ static void test_upper_pass_walls(void)
 
 
 /************************************************************
+ * the map's layers and the part of them to draw again
+ ************************************************************/
+
+static void test_mapview_reset(void)
+{
+    vh_mapview m;
+    int x, y, i;
+
+    CHECK_INT(vh_mapview_alloc(&m, 7, 4), 1);
+    CHECK_INT(m.width, 7);
+    CHECK_INT(m.height, 4);
+
+    /* what a level left behind */
+    m.back[3][6] = 55; m.furniture[3][6] = 56; m.trap[3][6] = 57;
+    m.obj[3][6] = 58; m.mon[3][6] = 59; m.effect[3][6] = 60;
+    m.attr[3][6] = 8; m.dark[3][6] = VH_SQUARE_LIT; m.room[3][6] = 3;
+    m.deco[3][6] = 0x21; m.wall[3][6].east = 61; m.edge[3][6].dir[11] = 62;
+    m.glyph[3][6] = 63; m.minimap[3][6] = VH_MM_PET;
+
+    vh_mapview_reset(&m, 900, 77);
+
+    for (y = 0; y < 4; y++)
+        for (x = 0; x < 7; x++)
+        {
+            CHECK_INT(m.back[y][x], 900);
+            CHECK_INT(m.furniture[y][x], V_TILE_NONE);
+            CHECK_INT(m.trap[y][x], V_TILE_NONE);
+            CHECK_INT(m.obj[y][x], V_TILE_NONE);
+            CHECK_INT(m.mon[y][x], V_TILE_NONE);
+            CHECK_INT(m.effect[y][x], V_TILE_NONE);
+            CHECK_INT(m.attr[y][x], 0);
+            CHECK_INT(m.dark[y][x], VH_SQUARE_DARK);
+            CHECK_INT(m.room[y][x], 0);
+            CHECK_INT(m.deco[y][x], 0);
+            CHECK_INT(m.wall[y][x].west, V_TILE_NONE);
+            CHECK_INT(m.wall[y][x].north, V_TILE_NONE);
+            CHECK_INT(m.wall[y][x].east, V_TILE_NONE);
+            CHECK_INT(m.wall[y][x].south, V_TILE_NONE);
+            for (i = 0; i < 12; i++)
+                CHECK_INT(m.edge[y][x].dir[i], V_TILE_NONE);
+            CHECK_INT(m.glyph[y][x], 77);
+            CHECK_INT(m.minimap[y][x], VH_MM_NONE);
+        }
+
+    vh_mapview_free(&m);
+    CHECK_PTR(m.back, NULL);
+    CHECK_INT(m.height, 0);
+    /* freeing twice, or what was never made, is harmless */
+    vh_mapview_free(&m);
+}
+
+
+static void test_clip(void)
+{
+    vh_cliprect c;
+
+    /* nothing collected: nothing that is on the screen */
+    vh_clip_reset(&c);
+    CHECK(c.tl_x >= 4000 && c.tl_y >= 4000);
+    CHECK_INT(c.br_x, 0);
+    CHECK_INT(c.br_y, 0);
+
+    /* it grows to hold what is added, and never shrinks */
+    vh_clip_add(&c, 100, 200, 150, 260);
+    CHECK_INT(c.tl_x, 100);
+    CHECK_INT(c.tl_y, 200);
+    CHECK_INT(c.br_x, 150);
+    CHECK_INT(c.br_y, 260);
+    vh_clip_add(&c, 120, 50, 300, 210);
+    CHECK_INT(c.tl_x, 100);
+    CHECK_INT(c.tl_y, 50);
+    CHECK_INT(c.br_x, 300);
+    CHECK_INT(c.br_y, 260);
+    vh_clip_add(&c, 110, 60, 120, 70);
+    CHECK_INT(c.tl_x, 100);
+    CHECK_INT(c.br_y, 260);
+
+    vh_clip_reset(&c);
+    CHECK_INT(c.br_x, 0);
+}
+
+
+static void test_clip_for_draw(void)
+{
+    vh_cliprect c;
+
+    /* the view moved: all of the window, whatever was collected */
+    vh_clip_reset(&c);
+    vh_clip_add(&c, 100, 100, 120, 120);
+    CHECK_INT(vh_clip_for_draw(&c, 10, 20, 800, 600, 1), 1);
+    CHECK_INT(c.tl_x, 10);
+    CHECK_INT(c.tl_y, 20);
+    CHECK_INT(c.br_x, 810);
+    CHECK_INT(c.br_y, 620);
+
+    /* otherwise what was collected, which is widened to the window for
+     * now (TODO.md) */
+    vh_clip_reset(&c);
+    vh_clip_add(&c, 100, 100, 120, 120);
+    CHECK_INT(vh_clip_for_draw(&c, 0, 0, 800, 600, 0), 1);
+    CHECK_INT(c.tl_x, 0);
+    CHECK_INT(c.tl_y, 0);
+    CHECK_INT(c.br_x, 799);
+    CHECK_INT(c.br_y, 599);
+
+    /* what reaches beyond the window stays */
+    vh_clip_reset(&c);
+    vh_clip_add(&c, -50, -60, 900, 700);
+    CHECK_INT(vh_clip_for_draw(&c, 0, 0, 800, 600, 0), 1);
+    CHECK_INT(c.tl_x, -50);
+    CHECK_INT(c.tl_y, -60);
+    CHECK_INT(c.br_x, 900);
+    CHECK_INT(c.br_y, 700);
+
+    /* a window without a size has nothing to draw */
+    vh_clip_reset(&c);
+    CHECK_INT(vh_clip_for_draw(&c, 0, 0, 0, 0, 1), 0);
+}
+
+
+/************************************************************
  * rooms, carpets and murals
  ************************************************************/
 
@@ -1678,6 +1756,10 @@ int main(void)
     RUN(test_floor_pass_walls);
     RUN(test_upper_pass);
     RUN(test_upper_pass_walls);
+
+    RUN(test_mapview_reset);
+    RUN(test_clip);
+    RUN(test_clip_for_draw);
 
     RUN(test_decorate_numbers_rooms);
     RUN(test_decorate_centres);

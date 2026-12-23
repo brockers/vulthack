@@ -87,6 +87,162 @@ int vh_rects_overlap(int ax, int ay, int aw, int ah,
 }
 
 
+/* The area two rectangles share, in *out.  Returns 0 if there is none;
+ * touching edges do not count. */
+int vh_rect_intersect(int ax, int ay, int aw, int ah,
+                      int bx, int by, int bw, int bh, vh_rect *out)
+{
+    int x1 = (ax > bx) ? ax : bx;
+    int y1 = (ay > by) ? ay : by;
+    int x2 = (ax + aw < bx + bw) ? ax + aw : bx + bw;
+    int y2 = (ay + ah < by + bh) ? ay + ah : by + bh;
+
+    if (x1 >= x2 || y1 >= y2)
+        return 0;
+
+    out->x = x1;
+    out->y = y1;
+    out->w = x2 - x1;
+    out->h = y2 - y1;
+    return 1;
+}
+
+
+/************************************************************
+ * The invalid rectangles: the parts of the screen that were drawn on and
+ * have to be shown again.  Drawing adds to the list; the refresh shows
+ * the rectangle around all of them and empties it.
+ ************************************************************/
+
+static vh_rect *vh_invrects = NULL;
+static int vh_invrects_num = 0;
+static int vh_invrects_max = 0;
+
+/* is the first rectangle inside the second, or the same? */
+static int vh_rect_within(int ax, int ay, int aw, int ah, const vh_rect *b)
+{
+    return ax >= b->x && ay >= b->y &&
+           ax + aw <= b->x + b->w && ay + ah <= b->y + b->h;
+}
+
+
+void vh_invalid_add(int x, int y, int w, int h)
+{
+    vh_rect r, *grown;
+    int i;
+
+    r.x = x;
+    r.y = y;
+    r.w = w;
+    r.h = h;
+
+    for (i = 0; i < vh_invrects_num; i++)
+    {
+        /* inside one that is known already: nothing to add */
+        if (vh_rect_within(x, y, w, h, &vh_invrects[i]))
+            return;
+
+        /* a known one is inside the new one: the new one takes its place */
+        if (vh_rect_within(vh_invrects[i].x, vh_invrects[i].y,
+                           vh_invrects[i].w, vh_invrects[i].h, &r))
+            break;
+    }
+
+    if (i >= vh_invrects_max)
+    {
+        grown = realloc(vh_invrects, (vh_invrects_max + 16) * sizeof(vh_rect));
+        if (!grown)
+        {
+            /* out of memory: make the last one cover the new one as well */
+            if (vh_invrects_num > 0)
+            {
+                vh_rect *last = &vh_invrects[vh_invrects_num - 1];
+                int x2 = (last->x + last->w > x + w) ? last->x + last->w : x + w;
+                int y2 = (last->y + last->h > y + h) ? last->y + last->h : y + h;
+
+                last->x = (last->x < x) ? last->x : x;
+                last->y = (last->y < y) ? last->y : y;
+                last->w = x2 - last->x;
+                last->h = y2 - last->y;
+            }
+            return;
+        }
+        vh_invrects = grown;
+        vh_invrects_max += 16;
+    }
+
+    if (i == vh_invrects_num)
+        vh_invrects_num++;
+
+    vh_invrects[i] = r;
+}
+
+
+int vh_invalid_count(void)
+{
+    return vh_invrects_num;
+}
+
+
+/* the list, vh_invalid_count() long; it is valid until the next add or reset */
+const vh_rect *vh_invalid_rects(void)
+{
+    return vh_invrects;
+}
+
+
+/* does the rectangle share any area with an invalid one? */
+int vh_invalid_overlaps(int x, int y, int w, int h)
+{
+    int i;
+
+    for (i = 0; i < vh_invrects_num; i++)
+        if (vh_rects_overlap(x, y, w, h, vh_invrects[i].x, vh_invrects[i].y,
+                             vh_invrects[i].w, vh_invrects[i].h))
+            return 1;
+
+    return 0;
+}
+
+
+/* The rectangle around all invalid ones, from (x1, y1) up to but not
+ * including (x2, y2).  Returns 0 if there is nothing to show. */
+int vh_invalid_bounds(int *x1, int *y1, int *x2, int *y2)
+{
+    int i, found = 0;
+
+    for (i = 0; i < vh_invrects_num; i++)
+    {
+        const vh_rect *r = &vh_invrects[i];
+
+        if (r->w <= 0 || r->h <= 0)
+            continue;
+
+        if (!found || r->x < *x1)
+            *x1 = r->x;
+        if (!found || r->y < *y1)
+            *y1 = r->y;
+        if (!found || r->x + r->w > *x2)
+            *x2 = r->x + r->w;
+        if (!found || r->y + r->h > *y2)
+            *y2 = r->y + r->h;
+        found = 1;
+    }
+
+    return found;
+}
+
+
+/* forget all invalid rectangles */
+void vh_invalid_reset(void)
+{
+    free(vh_invrects);
+    vh_invrects = NULL;
+    vh_invrects_num = 0;
+    vh_invrects_max = 0;
+}
+
+
 /* pick the first of a-z, A-Z and the space that is not in used_accelerators, add
  * it to that string (which must have room for it) and return it; -1 if
  * they are all taken */

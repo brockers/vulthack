@@ -235,7 +235,24 @@ typedef struct {
                               * four bits, position in it in the low four */
     struct walls **wall;     /* the wall tiles worked out for each square */
     struct fedges **edge;    /* and the floor edges */
+    int **glyph;             /* the game's glyph of the square */
+    char **minimap;          /* what the minimap shows now, enum vh_minimap_sym */
 } vh_mapview;
+
+extern int vh_mapview_alloc(vh_mapview *map, int width, int height);
+extern void vh_mapview_reset(const vh_mapview *map, int unmapped, int glyph);
+extern void vh_mapview_free(vh_mapview *map);
+
+/* The part of the map window that has to be drawn again: from (tl_x, tl_y)
+ * to (br_x, br_y).  Changed squares add their rectangles to it. */
+typedef struct {
+    int tl_x, tl_y, br_x, br_y;
+} vh_cliprect;
+
+extern void vh_clip_reset(vh_cliprect *clip);
+extern void vh_clip_add(vh_cliprect *clip, int tl_x, int tl_y, int br_x, int br_y);
+extern int vh_clip_for_draw(vh_cliprect *clip, int win_x, int win_y,
+                            int win_w, int win_h, int everything);
 
 /* what the choice of styles needs to know about the level */
 typedef struct {
