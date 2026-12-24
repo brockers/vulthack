@@ -1725,6 +1725,59 @@ static void test_minimap_pos(void)
 }
 
 
+static void test_minimap_scale(void)
+{
+    /* the plain size on the screens the picture of 213 pixels was made
+     * for, and as long as twice the size would be more than 36% */
+    CHECK_INT(vh_minimap_scale(640, 213), 1);
+    CHECK_INT(vh_minimap_scale(800, 213), 1);
+    CHECK_INT(vh_minimap_scale(1024, 213), 1);
+    CHECK_INT(vh_minimap_scale(1183, 213), 1);
+    CHECK_INT(vh_minimap_scale(1184, 213), 2);
+    CHECK_INT(vh_minimap_scale(1200, 213), 2);
+    CHECK_INT(vh_minimap_scale(1280, 213), 2);
+    CHECK_INT(vh_minimap_scale(1600, 213), 2);
+    CHECK_INT(vh_minimap_scale(1920, 213), 3);
+    CHECK_INT(vh_minimap_scale(2560, 213), 4);
+    /* a smaller picture is enlarged sooner */
+    CHECK_INT(vh_minimap_scale(800, 100), 2);
+    CHECK_INT(vh_minimap_scale(0, 213), 1);
+    CHECK_INT(vh_minimap_scale(-5, 213), 1);
+    CHECK_INT(vh_minimap_scale(1280, 0), 1);
+}
+
+
+static void test_scale_pixels(void)
+{
+    /* two rows of three pixels, each row followed by padding */
+    static const uint32_t src[2][4] = {
+        { 0x11, 0x22, 0x33, 0xdead },
+        { 0x44, 0x55, 0x66, 0xdead }
+    };
+    uint32_t dst[6][10];
+    uint32_t same[2][4];
+    int x, y;
+
+    memset(dst, 0xee, sizeof dst);
+    vh_scale_pixels(&src[0][0], 3, 2, sizeof src[0], &dst[0][0], sizeof dst[0], 3);
+
+    for (y = 0; y < 6; y++)
+    {
+        for (x = 0; x < 9; x++)
+            CHECK_INT(dst[y][x], src[y / 3][x / 3]);
+        /* the padding is not written to */
+        CHECK_INT(dst[y][9], 0xeeeeeeee);
+    }
+
+    /* a scale of 1 is a copy */
+    memset(same, 0, sizeof same);
+    vh_scale_pixels(&src[0][0], 3, 2, sizeof src[0], &same[0][0], sizeof same[0], 1);
+    CHECK_INT(same[0][0], 0x11);
+    CHECK_INT(same[1][2], 0x66);
+    CHECK_INT(same[0][3], 0);
+}
+
+
 int main(void)
 {
     RUN(test_floor_in_view);
@@ -1770,6 +1823,8 @@ int main(void)
     RUN(test_minimap_creatures);
     RUN(test_minimap_rim);
     RUN(test_minimap_pos);
+    RUN(test_minimap_scale);
+    RUN(test_scale_pixels);
 
     return vtest_done();
 }

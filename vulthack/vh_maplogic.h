@@ -3,6 +3,8 @@
 #ifndef _vh_maplogic_h_
 #define _vh_maplogic_h_
 
+#include <stdint.h>
+
 /*
  * What belongs on a map square, and which part of the screen a change to
  * it touches.  This needs neither SDL nor the game: vh_map.c asks the
@@ -346,5 +348,11 @@ typedef struct {
 extern int vh_minimap_sym(const vh_minimap_tiles *tiles, const vh_mapview *map,
                           int x, int y, int hero_x, int hero_y);
 extern void vh_minimap_pos(int x, int y, int *px, int *py);
+
+/* The minimap is drawn at one size and shown enlarged by a whole factor
+ * that depends on the width of the game's screen. */
+extern int vh_minimap_scale(int screen_w, int picture_w);
+extern void vh_scale_pixels(const uint32_t *src, int src_w, int src_h, int src_pitch,
+                            uint32_t *dst, int dst_pitch, int scale);
 
 #endif

@@ -70,7 +70,7 @@ extern void vh_edge_hotspot_resize(struct window *hotspot, int map_w, int map_h)
 
 extern point vh_parchment_to_map(point mouse, int abs_x, int abs_y,
                                  int symbol_w, int symbol_h, int map_w, int map_h);
-extern int vh_minimap_to_map(point mouse, int abs_x, int abs_y,
+extern int vh_minimap_to_map(point mouse, int abs_x, int abs_y, int scale,
                              int map_w, int map_h, point *mappos);
 
 

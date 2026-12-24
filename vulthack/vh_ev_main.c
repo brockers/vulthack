@@ -452,6 +452,7 @@ int vh_eventh_minimap(struct window* handler, struct window* target,
 
     /* translate the mouse position to a map coordinate */
     if (!vh_minimap_to_map(vh_get_mouse_pos(), handler->abs_x, handler->abs_y,
+                           handler->image ? handler->w / handler->image->w : 1,
                            V_MAP_WIDTH, V_MAP_HEIGHT, &mappos))
         return V_EVENT_UNHANDLED;
 

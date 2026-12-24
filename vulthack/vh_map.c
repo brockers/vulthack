@@ -51,6 +51,9 @@ static int * vh_tilemap_engulf;
 /* pointer to full height, half height or transparent walltile array */
 struct walls * walltiles = NULL;
 
+/* the minimap's picture enlarged, if it is shown enlarged */
+static SDL_Surface * vh_minimap_large = NULL;
+
 /* the part of the map window to draw again */
 static vh_cliprect vh_map_clip;
 
@@ -294,6 +297,10 @@ void vh_destroy_map(void)
     int i;
 
     vh_mapview_free(&vh_map);
+
+    if (vh_minimap_large)
+        SDL_DestroySurface(vh_minimap_large);
+    vh_minimap_large = NULL;
 
     /* free the map symbols */
     for (i = 0; i < V_MAX_MAP_SYMBOLS; i++)
@@ -572,7 +579,7 @@ static void vh_minimap_ask(vh_minimap_tiles *tiles)
 
 int vh_draw_minimap(struct window * win)
 {
-    int map_x, map_y, sym, px, py;
+    int map_x, map_y, sym, px, py, scale;
     Uint32 * pixels;
     vh_mapview map;
     vh_level_info info;
@@ -625,7 +632,23 @@ int vh_draw_minimap(struct window * win)
         }
     }
 
-    vh_put_img(win->abs_x, win->abs_y, win->image);
+    /* the picture is drawn at one size and shown enlarged */
+    scale = win->w / win->image->w;
+    if (scale > 1)
+    {
+        if (!vh_minimap_large)
+            vh_minimap_large = vh_new_surface(win->image->w * scale,
+                                              win->image->h * scale, 1);
+        if (vh_minimap_large)
+        {
+            vh_scale_pixels(win->image->pixels, win->image->w, win->image->h,
+                            win->image->pitch, vh_minimap_large->pixels,
+                            vh_minimap_large->pitch, scale);
+            vh_put_img(win->abs_x, win->abs_y, vh_minimap_large);
+        }
+    }
+    else
+        vh_put_img(win->abs_x, win->abs_y, win->image);
 
     vh_invalidate_region(win->abs_x, win->abs_y, win->w, win->h);
 

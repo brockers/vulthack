@@ -322,25 +322,43 @@ static void test_minimap_to_map(void)
     point p;
 
     /* the map's square (x, y) is drawn at (2x - 2y, x + y) from (46, 6) */
-    CHECK_INT(vh_minimap_to_map(at(46 + 2*40 - 2*10, 6 + 40 + 10), 0, 0, 80, 21, &p), 1);
+    CHECK_INT(vh_minimap_to_map(at(46 + 2*40 - 2*10, 6 + 40 + 10), 0, 0, 1, 80, 21, &p), 1);
     CHECK_INT(p.x, 40);
     CHECK_INT(p.y, 10);
 
-    CHECK_INT(vh_minimap_to_map(at(300 + 46 + 2*5, 20 + 6 + 5), 300, 20, 80, 21, &p), 1);
+    CHECK_INT(vh_minimap_to_map(at(300 + 46 + 2*5, 20 + 6 + 5), 300, 20, 1, 80, 21, &p), 1);
     CHECK_INT(p.x, 5);
     CHECK_INT(p.y, 0);
 
     /* beside the map */
-    CHECK_INT(vh_minimap_to_map(at(46, 6), 0, 0, 80, 21, &p), 0);
-    CHECK_INT(vh_minimap_to_map(at(46 - 2*30, 6 + 30), 0, 0, 80, 21, &p), 0);
-    CHECK_INT(vh_minimap_to_map(at(46 + 2*90, 6 + 90), 0, 0, 80, 21, &p), 0);
+    CHECK_INT(vh_minimap_to_map(at(46, 6), 0, 0, 1, 80, 21, &p), 0);
+    CHECK_INT(vh_minimap_to_map(at(46 - 2*30, 6 + 30), 0, 0, 1, 80, 21, &p), 0);
+    CHECK_INT(vh_minimap_to_map(at(46 + 2*90, 6 + 90), 0, 0, 1, 80, 21, &p), 0);
 
     /* the last column and row are on the map, the ones after them are not */
-    CHECK_INT(vh_minimap_to_map(at(46 + 2*79 - 2*20, 6 + 79 + 20), 0, 0, 80, 21, &p), 1);
+    CHECK_INT(vh_minimap_to_map(at(46 + 2*79 - 2*20, 6 + 79 + 20), 0, 0, 1, 80, 21, &p), 1);
     CHECK_INT(p.x, 79);
     CHECK_INT(p.y, 20);
-    CHECK_INT(vh_minimap_to_map(at(46 + 2*80 - 2*10, 6 + 80 + 10), 0, 0, 80, 21, &p), 0);
-    CHECK_INT(vh_minimap_to_map(at(46 + 2*40 - 2*21, 6 + 40 + 21), 0, 0, 80, 21, &p), 0);
+    CHECK_INT(vh_minimap_to_map(at(46 + 2*80 - 2*10, 6 + 80 + 10), 0, 0, 1, 80, 21, &p), 0);
+    CHECK_INT(vh_minimap_to_map(at(46 + 2*40 - 2*21, 6 + 40 + 21), 0, 0, 1, 80, 21, &p), 0);
+
+    /* shown at twice the size: every pixel of a square's block of 4 by 2
+     * (twice the step to the next square) is that square */
+    CHECK_INT(vh_minimap_to_map(at(2*(46 + 2*40 - 2*10), 2*(6 + 40 + 10)), 0, 0, 2, 80, 21, &p), 1);
+    CHECK_INT(p.x, 40);
+    CHECK_INT(p.y, 10);
+    CHECK_INT(vh_minimap_to_map(at(2*(46 + 2*40 - 2*10) + 1, 2*(6 + 40 + 10) + 1), 0, 0, 2, 80, 21, &p), 1);
+    CHECK_INT(p.x, 40);
+    CHECK_INT(p.y, 10);
+    CHECK_INT(vh_minimap_to_map(at(500 + 3*(46 + 2*79 - 2*20), 9 + 3*(6 + 79 + 20)), 500, 9, 3, 80, 21, &p), 1);
+    CHECK_INT(p.x, 79);
+    CHECK_INT(p.y, 20);
+    /* the place that is square (40, 10) at the plain size is another one */
+    CHECK_INT(vh_minimap_to_map(at(46 + 2*40 - 2*10, 6 + 40 + 10), 0, 0, 2, 80, 21, &p), 1);
+    CHECK(p.x != 40);
+    /* a scale that makes no sense counts as 1 */
+    CHECK_INT(vh_minimap_to_map(at(46 + 2*40 - 2*10, 6 + 40 + 10), 0, 0, 0, 80, 21, &p), 1);
+    CHECK_INT(p.x, 40);
 }
 
 

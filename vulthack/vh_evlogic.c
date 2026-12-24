@@ -208,15 +208,21 @@ point vh_parchment_to_map(point mouse, int abs_x, int abs_y,
 
 
 /* The map square under the mouse on the minimap, whose window is at
- * (abs_x, abs_y).  Returns 0 if the mouse is beside the map. */
-int vh_minimap_to_map(point mouse, int abs_x, int abs_y,
+ * (abs_x, abs_y) and shown enlarged by scale.  Returns 0 if the mouse is
+ * beside the map. */
+int vh_minimap_to_map(point mouse, int abs_x, int abs_y, int scale,
                       int map_w, int map_h, point *mappos)
 {
-    int offs_x = mouse.x - abs_x - VH_MINIMAP_X0;
-    int offs_y = mouse.y - abs_y - VH_MINIMAP_Y0;
+    int offs_x, offs_y;
 
-    mappos->x = ( offs_x + 2*offs_y)/4;
-    mappos->y = (-offs_x + 2*offs_y)/4;
+    if (scale < 1)
+        scale = 1;
+
+    offs_x = mouse.x - abs_x - scale * VH_MINIMAP_X0;
+    offs_y = mouse.y - abs_y - scale * VH_MINIMAP_Y0;
+
+    mappos->x = ( offs_x + 2*offs_y)/(4 * scale);
+    mappos->y = (-offs_x + 2*offs_y)/(4 * scale);
 
     return !(mappos->x < 1 || mappos->x >= map_w ||
              mappos->y < 0 || mappos->y >= map_h);

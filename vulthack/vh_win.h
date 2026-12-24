@@ -6,6 +6,7 @@
 
 #include "vh_types.h"
 #include "vh_wintree.h"
+#include "vh_layout.h"
 
 
 /* 
@@ -57,10 +58,7 @@
 #define V_FILENAME_MINIMAPBG            "minimapbg"
 
 
-/* space kept free around a menu that is as large as the screen allows */
-#define V_MENU_MARGIN  20
-/* space between the columns of a menu that is too long for a single one */
-#define V_MENU_COLUMN_GAP  24
+/* V_MENU_MARGIN and V_MENU_COLUMN_GAP are in vh_layout.h */
 
 
 /* Font indices. Currently, there're only 2 fonts (large & small). */

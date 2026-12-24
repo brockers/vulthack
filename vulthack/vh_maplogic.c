@@ -1019,3 +1019,44 @@ void vh_minimap_pos(int x, int y, int *px, int *py)
     *px = VH_MINIMAP_X0 + 2*x - 2*y;
     *py = VH_MINIMAP_Y0 + x + y;
 }
+
+
+/* How much the minimap is enlarged: by the largest whole factor at which
+ * it takes up no more than 36% of the screen's width.  Its picture, 213
+ * pixels wide, was made for a screen 640 to 800 pixels wide, of which it
+ * took a quarter to a third. */
+int vh_minimap_scale(int screen_w, int picture_w)
+{
+    int scale;
+
+    if (picture_w < 1 || screen_w < 1)
+        return 1;
+
+    scale = (screen_w * 36 / 100) / picture_w;
+
+    return (scale < 1) ? 1 : scale;
+}
+
+
+/* Copy a picture of 32-bit pixels, each pixel becoming a square of scale
+ * by scale pixels.  The pitches are in bytes; dst must hold src_w * scale
+ * by src_h * scale pixels. */
+void vh_scale_pixels(const uint32_t *src, int src_w, int src_h, int src_pitch,
+                     uint32_t *dst, int dst_pitch, int scale)
+{
+    int x, y, i, j;
+
+    for (y = 0; y < src_h; y++)
+    {
+        const uint32_t *from = (const uint32_t *)((const char *)src + y * src_pitch);
+
+        for (j = 0; j < scale; j++)
+        {
+            uint32_t *to = (uint32_t *)((char *)dst + (y * scale + j) * dst_pitch);
+
+            for (x = 0; x < src_w; x++)
+                for (i = 0; i < scale; i++)
+                    *to++ = from[x];
+        }
+    }
+}

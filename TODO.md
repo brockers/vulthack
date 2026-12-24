@@ -21,7 +21,7 @@ old one, and nothing is read from the old places.
 
 `make test` runs unit tests for the parts of the interface that are plain
 logic.  They live in `vulthack/tests/` and need only a C compiler.  So far
-they cover five files that were split off for the purpose and that use
+they cover six files that were split off for the purpose and that use
 neither SDL nor the game:
 
 | File | What it holds |
@@ -31,8 +31,9 @@ neither SDL nor the game:
 | `vh_util.c` | map square to pixel and back, rectangle overlap, menu letters and columns, keys, the mouse wheel |
 | `vh_evlogic.c` | what a key or a click means to the main screen, the dialogs, the menus and the lists of items |
 | `vh_maplogic.c` | the tile of each layer of a map square, the part of the screen a changed square touches, floor and wall styles, floor edges, the tiles to draw on a square and their order |
+| `vh_layout.c` | where the entries, columns, buttons and scrollbar of a menu or a dialog go, the size of a context menu |
 
-That is about 3,200 of the interface's 15,900 lines.  The two steps below
+That is about 4,100 of the interface's 15,700 lines.  The two steps below
 would bring the logic that matters most under test.
 
 ### Step 2: separate deciding from drawing in the map code
@@ -71,8 +72,13 @@ returns the decision as data and another draws it.
   doing it: drawing, opening windows, queueing commands for the game.
   Clicks on the map still go through `vh_get_map_action` and
   `vh_perform_map_action` in `vh_map.c`, which need the game (step 3).
-- Menu and dialog layout calls SDL_ttf for text widths.  Pass the measuring
-  function in, so that a test can supply fixed widths.
+- Menu and dialog layout is done.  `vh_layout_menu` and
+  `vh_layout_dropdown` hand the text-measuring functions, the sizes of the
+  window decorations and the way to make a child window to `vh_layout.c`
+  (`vh_layout_env`), and `tests/test_layout.c` supplies fixed widths.
+  Not moved: `vh_layout_itemwin`, which looks up inventory objects in the
+  game, and the few lines that size the text-input and "press a key"
+  dialogs in `vh_get_input` and `vh_query_anykey`.
 - The state these functions share has reset functions now.  The invalid
   rectangles are in `vh_util.c` (`vh_invalid_reset`).  The map's layers
   are one `vh_mapview`, made and reset in `vh_maplogic.c`

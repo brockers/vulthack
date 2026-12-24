@@ -9,6 +9,7 @@
 #include "skills.h"
 
 #include "vh_win.h"
+#include "vh_layout.h"
 #include "vh_util.h"
 #include "vh_win_event.h"
 #include "vh_sdl.h"
@@ -279,8 +280,9 @@ void vh_create_root_window(void)
     subwin->draw = vh_draw_minimap;
     subwin->event_handler = vh_eventh_minimap;
     subwin->image = vh_load_graphic(NULL, V_FILENAME_MINIMAPBG);
-    subwin->w = subwin->image->w;
-    subwin->h = subwin->image->h;
+    /* the picture is shown enlarged on a wide screen: see vh_draw_minimap */
+    subwin->w = subwin->image->w * vh_minimap_scale(win->w, subwin->image->w);
+    subwin->h = subwin->image->h * vh_minimap_scale(win->w, subwin->image->w);
     subwin->x = win->w - (subwin->w + 6);
     subwin->y = 6;
     subwin->visible = vh_opts.show_minimap;
@@ -1776,376 +1778,53 @@ void vh_layout_itemwin(struct window *win)
 
 
 
+/* What the layout functions in vh_layout.c need to know: how wide a text
+ * is, how large the window decorations are, how to make a child window. */
+static struct window *vh_layout_create(struct window *parent, int wintype)
+{
+    return vh_create_window_internal(0, parent, wintype);
+}
+
+static void vh_layout_ask(vh_layout_env *env)
+{
+    env->text_width = vh_text_length;
+    env->text_height = vh_text_height;
+    env->line_height = vh_get_lineheight;
+
+    env->font_menu = V_FONT_MENU;
+    env->font_headline = V_FONT_HEADLINE;
+    env->font_button = V_FONT_BUTTON;
+
+    env->border_left = vh_winelem.border_left->w;
+    env->border_top = vh_winelem.border_top->h;
+    env->border_right = vh_winelem.border_right->w;
+    env->border_bottom = vh_winelem.border_bottom->h;
+    env->radio_w = vh_winelem.radiobutton_off->w;
+    env->checkbox_w = vh_winelem.checkbox_off->w;
+    env->scrollbar_w = vh_winelem.scrollbar->w;
+
+    env->create = vh_layout_create;
+    env->destroy = vh_destroy_window_internal;
+}
+
+
 /* arrange the buttons on a dropdown (context menu) */
 void vh_layout_dropdown(struct window *win)
 {
-    struct window * button;
-    point mouse;
-    int lineheight;
-    int btn_maxwidth = 0;
+    vh_layout_env env;
 
-    mouse = vh_get_mouse_pos();
-
-    win->h = 3;
-    lineheight = vh_get_lineheight(V_FONT_BUTTON);
-
-    /* calculate the hight and find the max button width */
-    button = win->first_child;
-    while (button)
-    {
-        button->h = lineheight + 10;
-        button->y = win->h;
-        button->x = 3;
-        win->h += button->h + 2;
-
-        button->w = vh_text_length(V_FONT_BUTTON, button->caption) + 11;
-        btn_maxwidth = (btn_maxwidth > button->w) ? btn_maxwidth : button->w;
-
-        button = button->sib_next;
-    }
-    win->h += 2;
-
-    /* set the width of every button to the max button width */
-    button = win->first_child;
-    while (button)
-    {
-        button->w = btn_maxwidth;
-        button = button->sib_next;
-    }
-
-    win->w = btn_maxwidth + 6;
-
-    /* set dropdown position */
-    if (mouse.x < win->parent->w - win->w)
-        win->x = mouse.x;
-    else
-        win->x = win->parent->w - win->w;
-
-    if (mouse.y < win->parent->h - win->h)
-        win->y = mouse.y;
-    else
-        win->y = win->parent->h - win->h;
-
-    win->abs_x = win->x + win->parent->abs_x;
-    win->abs_y = win->y + win->parent->abs_y;
+    vh_layout_ask(&env);
+    vh_dropdown_layout(&env, win, vh_get_mouse_pos());
 }
 
 
-/* calc the with of a menu item */
-int vh_get_menuitem_width(struct window *item, int colwidths[8])
-{
-    int width, i, thiscol, btnwidth;
-    char *sep, *start, *pos;
-    char buf[256];
-
-    /* get the width of the radiobutton/checkbox + 4px space */
-    btnwidth = 0;
-    if (item->v_type == V_WINTYPE_OPTION)
-        switch (item->parent->select_how)
-        {
-            case PICK_NONE: btnwidth = vh_winelem.radiobutton_off->w + 4; break;
-            case PICK_ONE:  btnwidth = vh_winelem.radiobutton_off->w + 4; break;
-            case PICK_ANY:  btnwidth = vh_winelem.checkbox_off->w + 4;    break;
-        }
-
-    /* if the caption contains a tab character we have items for multiple columns */
-    if (strchr(item->caption, '\t'))
-    {
-        width = 0;
-        i = 0;
-        start = item->caption;
-        sep = strchr(start, '\t');
-
-        /* for each item  */
-        while (sep && i < 7)
-        {
-            strncpy(buf, start, sep-start);
-            buf[sep-start] = '\0';
-            pos = &buf[sep-start-1];
-
-            /* strip spaces */
-            while (isspace(*pos))
-                *pos-- = '\0';
-
-            /* get the item's width */
-            thiscol = vh_text_length(V_FONT_MENU, buf) + 5;
-
-            if (i == 0)
-                thiscol += btnwidth;
-
-            /* adjust the column with to fit, if necessary */
-            if (thiscol > colwidths[i])
-                colwidths[i] = thiscol;
-
-            width += colwidths[i] + 20;
-            start = sep+1;
-            sep = strchr(start, '\t');
-            i++;
-        }
-        width += vh_text_length(V_FONT_MENU, start);
-    }
-    else
-        width = vh_text_length(V_FONT_MENU, item->caption) + btnwidth;
-
-
-    return width;
-}
-
-
-
+/* arrange the entries and buttons of a menu or a dialog */
 void vh_layout_menu(struct window *win)
 {
-    struct window *winelem, *tmp, *coltxt;
-    char *start, *sep;
-    int i;
+    vh_layout_env env;
 
-    int btncount = 0, btn_maxwidth = 0, btn_totalwidth = 0;
-    int need_scrollbar = 0, enlarge_buttons = 0;
-    int elem_maxwidth = 0, multicol_width = 0, content_width;
-    int saved_scrollpos = 0;
-    int pos_x = 0;
-
-    int height = 0, maxheight;
-    int width = 0;
-    int offset_left = vh_winelem.border_left->w;
-    int offset_top = vh_winelem.border_top->h;
-    int colwidths[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-    int colstart[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-
-
-    if (win->caption)
-    {
-        offset_top += 2 * vh_text_height(V_FONT_HEADLINE, win->caption);
-        width = vh_text_length(V_FONT_HEADLINE, win->caption);
-    }
-
-    /* the list may fill the screen, less the title, buttons and borders
-     * (see the end of this function) and some space around the window */
-    maxheight = win->parent->h - 2 * V_MENU_MARGIN - offset_top -
-                (15 + vh_get_lineheight(V_FONT_MENU)) -
-                vh_winelem.border_bottom->h;
-
-    winelem = win->first_child;
-    while (winelem)
-    {
-        if (winelem->v_type == V_WINTYPE_SCROLLBAR)
-        {
-            saved_scrollpos = winelem->pd.scrollpos;
-            tmp = winelem;
-            winelem = winelem->sib_next;
-            vh_destroy_window_internal(tmp);
-            continue;
-        }
-
-        winelem->w = vh_get_menuitem_width(winelem, colwidths);
-        winelem->h = vh_text_height(V_FONT_MENU, winelem->caption);
-
-        switch (winelem->v_type)
-        {
-            case V_WINTYPE_OPTION:
-            case V_WINTYPE_TEXT:
-                if (!win->content_is_text)
-                    winelem->h += 10;
-
-                winelem->x = offset_left;
-                winelem->y = height + offset_top;
-
-                height += winelem->h + 4;
-                elem_maxwidth = (elem_maxwidth > winelem->w) ? elem_maxwidth : winelem->w;
-
-                break;
-
-            /* count buttons and calculate widths; dont assign positions yet */
-            case V_WINTYPE_BUTTON:
-                btncount++;
-
-                winelem->w += 14;
-                winelem->h += 10;
-
-                btn_maxwidth = (btn_maxwidth > winelem->w) ? btn_maxwidth : winelem->w;
-                btn_totalwidth += winelem->w + 10;
-
-                break;
-
-            default: break;
-        }
-
-        if (height > maxheight)
-            need_scrollbar = 1;
-
-        winelem = winelem->sib_next;
-    }
-
-
-    /* add up the widths of all the columns and determine the starting position of each column */
-    for (i = 1; i < 8; i++)
-    {
-        colstart[i] = colstart[i-1] + colwidths[i-1];
-        if (colstart[i] != colstart[i-1])
-            colstart[i] += 16;
-    }
-    elem_maxwidth = (elem_maxwidth > (colstart[7] + colwidths[7])) ? 
-                     elem_maxwidth : (colstart[7] + colwidths[7]);
-    elem_maxwidth += 5;
-
-    /* a list of choices that is too long for the screen goes into several
-     * columns side by side; it is only scrolled if those do not fit either */
-    if (need_scrollbar && !win->content_is_text)
-    {
-        vh_menu_entry *entries;
-        vh_menu_columns cols;
-        int count = 0;
-
-        for (winelem = win->first_child; winelem; winelem = winelem->sib_next)
-            if (winelem->scrollable)
-                count++;
-
-        entries = malloc(count * sizeof(vh_menu_entry));
-        if (!entries)
-            OOM(1);
-
-        i = 0;
-        for (winelem = win->first_child; winelem; winelem = winelem->sib_next)
-            if (winelem->scrollable)
-            {
-                entries[i].w = winelem->w;
-                entries[i].h = winelem->h;
-                entries[i].is_text = (winelem->v_type != V_WINTYPE_OPTION);
-                entries[i].is_footer = winelem->is_footer;
-                i++;
-            }
-
-        if (vh_menu_layout_columns(entries, count, colstart[7] + colwidths[7],
-                    win->parent->w - 2 * V_MENU_MARGIN - offset_left -
-                        vh_winelem.border_right->w,
-                    maxheight, V_MENU_COLUMN_GAP, offset_left, offset_top, &cols))
-        {
-            height = cols.height;
-            elem_maxwidth = cols.colwidth;
-            multicol_width = cols.width;
-            need_scrollbar = 0;
-        }
-
-        i = 0;
-        for (winelem = win->first_child; winelem; winelem = winelem->sib_next)
-            if (winelem->scrollable)
-            {
-                winelem->x = entries[i].x;
-                winelem->y = entries[i].y;
-                i++;
-            }
-
-        free(entries);
-    }
-
-    /* no need for spacing after the last button */
-    btn_totalwidth -= 10;
-
-    if (multicol_width)
-        width = (width > multicol_width) ? width : multicol_width;
-    else
-    {
-        width = (width > elem_maxwidth) ? width : elem_maxwidth;
-        elem_maxwidth = width;
-    }
-
-    if (width < btn_totalwidth)
-        width = btn_totalwidth;
-
-    /* the space the entries have, without a scrollbar */
-    content_width = width;
-
-    /* add the scrollbar */
-    if (need_scrollbar)
-    {
-        winelem = vh_create_window_internal(0, win, V_WINTYPE_SCROLLBAR);
-        winelem->w = vh_winelem.scrollbar->w;
-        winelem->h = maxheight;
-        winelem->x = offset_left + width + 5;
-        winelem->y = offset_top;
-        winelem->pd.scrollpos = saved_scrollpos;
-
-        width += winelem->w + 5;
-        height = maxheight;
-    }
-
-    /* if the menu elements are large enough, we enlarge all the
-     * buttons to be equally wide */
-    if (width >= (btn_maxwidth + 10) * btncount - 10)
-    {
-        enlarge_buttons = 1;
-        btn_totalwidth = (btn_maxwidth + 10) * btncount - 10;
-    }
-
-    /* assign positions to all the buttons */
-    pos_x = (width - btn_totalwidth) / 2;
-    winelem = win->first_child;
-    while (winelem)
-    {
-        if (winelem->v_type == V_WINTYPE_BUTTON)
-        {
-            if (enlarge_buttons)
-                winelem->w = btn_maxwidth;
-
-            winelem->x = pos_x + offset_left;
-            pos_x += winelem->w + 10;
-            winelem->y = height + offset_top + 1;
-        }
-        else if (winelem->is_footer)
-            /* an entry for the menu as a whole: centred, at its own width */
-            winelem->x = vh_centred(offset_left, content_width, winelem->w);
-        else if (winelem->v_type == V_WINTYPE_OPTION)
-            winelem->w = elem_maxwidth;
-
-        if (winelem->caption)
-            start = strchr(winelem->caption, '\t');
-        else
-            start = NULL;
-
-        if (start && winelem->scrollable)
-        {
-            *start++ = '\0';
-            sep = strchr(start, '\t');
-            i = 1;
-            
-            while (sep && i < 7)
-            {
-                coltxt = vh_create_window_internal(0, win, V_WINTYPE_TEXT);
-                coltxt->caption = malloc(sep-start+1);
-                strncpy(coltxt->caption, start, sep-start);
-                coltxt->caption[sep-start] = '\0';
-                coltxt->w = 1;
-                coltxt->h = winelem->h;
-                coltxt->x = colstart[i] + winelem->x;
-                coltxt->y = winelem->y;
-                coltxt->scrollable = 1;
-
-                start = sep;
-                *start++ = '\0';
-                sep = strchr(start, '\t');
-                i++;
-            }
-
-            coltxt = vh_create_window_internal(0, win, V_WINTYPE_TEXT);
-            coltxt->caption = malloc(strlen(start)+1);
-            strcpy(coltxt->caption, start);
-            coltxt->w = 1;
-            coltxt->h = winelem->h;
-            coltxt->x = colstart[i] + winelem->x;
-            coltxt->y = winelem->y;
-            coltxt->scrollable = 1;
-        }
-
-        winelem = winelem->sib_next;
-    }
-
-    height += 15 + vh_get_lineheight(V_FONT_MENU);
-    
-    win->h = height + offset_top + vh_winelem.border_bottom->h;
-    win->w = width + offset_left + vh_winelem.border_right->w;
-    
-    win->x = (win->parent->w - win->w) / 2;
-    win->y = (win->parent->h - win->h) / 2;
+    vh_layout_ask(&env);
+    vh_menu_layout(&env, win);
 }
 
 
