@@ -605,7 +605,7 @@ $(TARGETPFX)vh_tileconfig.%.o: vh_tileconfig.%.c $(VHHDR) $(HACK_H)
 # vgame.c in place of main() and of the window port.  None of this is part
 # of "all" or of what is installed.
 VGDIR = $(VHDIR)/tests/game
-VGNAMES = harness map tileconfig
+VGNAMES = harness map tileconfig gfl
 VGHDR = $(VGDIR)/vgame.h $(VHDIR)/tests/vtest.h
 # the game's objects without its main(): unixmain.c is compiled again with
 # that function renamed, for the other things the core needs from it

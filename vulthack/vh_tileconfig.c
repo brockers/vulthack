@@ -6,6 +6,7 @@
 #include "vh_types.h"
 #include "vh_tile.h"
 #include "vh_tileconfig.h"
+#include "vh_util.h"
 #include "vh_gen.h"
 #include "vh_opt.h"
 
@@ -266,8 +267,7 @@ void vh_parse_tileconf(FILE *fp, struct gametiles **gt_ptr)
 
     for (i = 0; i < NUM_TILETYPES; i++)
     {
-        tmp_gametiles[i] = malloc(vh_typecount[i] * sizeof(tmp_tile));
-        memset(tmp_gametiles[i], 0, vh_typecount[i] * sizeof(tmp_tile));
+        tmp_gametiles[i] = vh_xcalloc(vh_typecount[i], sizeof(tmp_tile));
     }
 
     /* tell the lexer about the input file and start the parser; the file
@@ -283,9 +283,8 @@ void vh_parse_tileconf(FILE *fp, struct gametiles **gt_ptr)
         typeoffset[i] = typeoffset[i-1] + vh_typecount[i-1];
 
 
-    *gt_ptr = malloc(GAMETILECOUNT * sizeof(struct gametiles));
+    *gt_ptr = vh_xcalloc(GAMETILECOUNT, sizeof(struct gametiles));
     gametiles = *gt_ptr;
-    memset(gametiles, 0, GAMETILECOUNT * sizeof(struct gametiles));
 
     /* build gametiles from the info in tmp_gametiles */
     for (i = 0; i < NUM_TILETYPES; i++)
@@ -297,7 +296,7 @@ void vh_parse_tileconf(FILE *fp, struct gametiles **gt_ptr)
             /* use given tile */
             if (tmp_gametiles[i][j].filename && tmp_gametiles[i][j].ptr_type == -1 && tmp_gametiles[i][j].ptr_num == -1)
             {
-                gametiles[tilenum].filename = strdup(tmp_gametiles[i][j].filename);
+                gametiles[tilenum].filename = vh_xstrdup(tmp_gametiles[i][j].filename);
                 gametiles[tilenum].ptr = -1;
                 gametiles[tilenum].hs_x = tmp_gametiles[i][j].hs_x;
                 gametiles[tilenum].hs_y = tmp_gametiles[i][j].hs_y;
@@ -521,11 +520,11 @@ int vh_get_tile_index(int type, char * name, int allow_expand)
             index = vh_typecount[type];
 
             vh_typecount[type]++;
-            tilenames[type] = realloc(tilenames[type], vh_typecount[type] * sizeof(char*));
-            tmp_gametiles[type] = realloc(tmp_gametiles[type], vh_typecount[type] * sizeof(tmp_tile));
+            tilenames[type] = vh_xrealloc(tilenames[type], vh_typecount[type], sizeof(char*));
+            tmp_gametiles[type] = vh_xrealloc(tmp_gametiles[type], vh_typecount[type], sizeof(tmp_tile));
             memset(&tmp_gametiles[type][index], 0, sizeof(tmp_tile));
 
-            tilenames[type][index] = strdup(name);
+            tilenames[type][index] = vh_xstrdup(name);
         }
         else if (vh_opts.debug)
             /* expected: the config still has entries from Slash'EM and from
@@ -545,7 +544,7 @@ void vh_add_tile(int tiletype, char *tilename, char *filename, int xoffset, int 
     if (tilenum == -1)
         return;
 
-    tmp_gametiles[tiletype][tilenum].filename = strdup(filename);
+    tmp_gametiles[tiletype][tilenum].filename = vh_xstrdup(filename);
     tmp_gametiles[tiletype][tilenum].ptr_type = -1;
     tmp_gametiles[tiletype][tilenum].ptr_num = -1;
     tmp_gametiles[tiletype][tilenum].hs_x = xoffset;
@@ -656,11 +655,11 @@ static void init_objnames()
 
     vh_typecount[TT_OBJECT] = OBJTILECOUNT;
 
-    tilenames[TT_OBJECT] = malloc(vh_typecount[TT_OBJECT] * sizeof(char*));
+    tilenames[TT_OBJECT] = vh_xcalloc(vh_typecount[TT_OBJECT], sizeof(char*));
 
     for (i = 0; i < NUM_OBJECTS; i++)
     {
-        tilenames[TT_OBJECT][i] = malloc(41 * sizeof(char)); /* makedefs uses max 30 chars + '\0' */
+        tilenames[TT_OBJECT][i] = vh_xmalloc(41 * sizeof(char)); /* makedefs uses max 30 chars + '\0' */
         tilenames[TT_OBJECT][i][0] = '\0';
         tilenames[TT_OBJECT][i][40] = '\0';
 
@@ -731,7 +730,7 @@ static void init_objnames()
 
     /* fix up the slime mold as it's name varies and we can't count on it being called "slime mold" */
     free(tilenames[TT_OBJECT][SLIME_MOLD]);
-    tilenames[TT_OBJECT][SLIME_MOLD] = strdup("SLIME_MOLD");
+    tilenames[TT_OBJECT][SLIME_MOLD] = vh_xstrdup("SLIME_MOLD");
 
     vh_typecount[TT_OBJICON] = vh_typecount[TT_OBJECT];
     tilenames[TT_OBJICON] = tilenames[TT_OBJECT];
@@ -746,11 +745,11 @@ static void init_monnames()
 
     vh_typecount[TT_MONSTER] = MONTILECOUNT;
 
-    tilenames[TT_MONSTER] = malloc(vh_typecount[TT_MONSTER] * sizeof(char*));
+    tilenames[TT_MONSTER] = vh_xcalloc(vh_typecount[TT_MONSTER], sizeof(char*));
 
     for (i = 0; mons[i].mlet; i++)
     {
-        tilenames[TT_MONSTER][i] = malloc(64 * sizeof(char));
+        tilenames[TT_MONSTER][i] = vh_xmalloc(64 * sizeof(char));
         if (mons[i].mlet == S_HUMAN && !strncmp(mons[i].pmnames[NEUTRAL], "were", 4))
             snprintf(tilenames[TT_MONSTER][i], 64, "PM_HUMAN_%s", mons[i].pmnames[NEUTRAL]);
         else
@@ -779,13 +778,13 @@ static void init_explnames()
 
     vh_typecount[TT_EXPL] = EXPL_MAX * 9;
 
-    tilenames[TT_EXPL] = malloc(vh_typecount[TT_EXPL] * sizeof(char*));
+    tilenames[TT_EXPL] = vh_xcalloc(vh_typecount[TT_EXPL], sizeof(char*));
 
     for (i = 0; i < EXPL_MAX; i++)
     {
         for (j = 0; j < 9; j++)
         {
-            tilenames[TT_EXPL][i*9+j] = malloc(64 * sizeof(char));
+            tilenames[TT_EXPL][i*9+j] = vh_xmalloc(64 * sizeof(char));
             snprintf(tilenames[TT_EXPL][i*9+j], 64, "%s_%d", explosion_names[i], j+1);
         }
     }

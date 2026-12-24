@@ -34,6 +34,7 @@ static void test_defaults(void)
     CHECK_INT(vh_opts.width, 1280);
     CHECK_INT(vh_opts.height, 960);
     CHECK_INT(vh_opts.fullscreen, 0);
+    CHECK_INT(vh_opts.recenter, 0);
     CHECK_INT(vh_opts.play_music, 0);
     CHECK_INT(vh_opts.play_effects, 0);
     CHECK_INT(vh_opts.wall_style, V_WALL_DISPLAY_STYLE_FULL);
@@ -202,6 +203,11 @@ static void test_sanitize(void)
     CHECK(vh_opts.wall_opacity == 1.0);
 
     read_conf("wall_opacity=-0.1\n");
+    vh_opts_sanitize();
+    CHECK(vh_opts.wall_opacity == 1.0);
+
+    /* not a number */
+    read_conf("wall_opacity=nan\n");
     vh_opts_sanitize();
     CHECK(vh_opts.wall_opacity == 1.0);
 
@@ -439,6 +445,550 @@ static void test_sound_shipped_config(void)
 }
 
 
+
+/* ---- writing the options ---- */
+
+/* write the options as the game does and read them back */
+static void write_and_read(void)
+{
+    FILE *fp = tmpfile();
+
+    if (!fp)
+    {
+        perror("tmpfile");
+        exit(2);
+    }
+    vh_write_main_config(fp);
+    rewind(fp);
+
+    /* as at the start of the game: the defaults, then the file */
+    vh_opts_set_defaults();
+    vh_read_main_config(fp);
+    vh_opts_sanitize();
+    fclose(fp);
+}
+
+
+/* every option the player can change comes back as it was set */
+static void test_write_round_trip(void)
+{
+    struct vh_optstruct want;
+
+    vh_opts_set_defaults();
+    vh_opts.width = 1680;
+    vh_opts.height = 1050;
+    vh_opts.fullscreen = 1;
+    vh_opts.play_music = 1;
+    vh_opts.play_effects = 1;
+    vh_opts.wall_style = V_WALL_DISPLAY_STYLE_HALF_HEIGHT;
+    vh_opts.wall_opacity = 0.5;
+    vh_opts.recenter = 1;
+    vh_opts.show_helptb = 0;
+    vh_opts.show_actiontb = 0;
+    vh_opts.show_minimap = 0;
+    vh_opts.use_standard_inventory = 1;
+    vh_opts.use_standard_object_menus = 1;
+    vh_opts.messagelines = 7;
+    vh_opts.no_key_translation = 1;
+    vh_opts.highlight_cursor_square = 0;
+    vh_opts.debug = 1;
+    strcpy(vh_opts.macro[0], "abc");
+    strcpy(vh_opts.macro[1], "n5s");
+    strcpy(vh_opts.macro[2], "#pray");
+    strcpy(vh_opts.macro[3], "123456789");
+    strcpy(vh_opts.macro[4], "i");
+    strcpy(vh_opts.macro[5], "Z a .");
+    want = vh_opts;
+
+    write_and_read();
+
+    CHECK_INT(vh_opts.width, want.width);
+    CHECK_INT(vh_opts.height, want.height);
+    CHECK_INT(vh_opts.fullscreen, want.fullscreen);
+    CHECK_INT(vh_opts.play_music, want.play_music);
+    CHECK_INT(vh_opts.play_effects, want.play_effects);
+    CHECK_INT(vh_opts.wall_style, want.wall_style);
+    CHECK(vh_opts.wall_opacity == want.wall_opacity);
+    CHECK_INT(vh_opts.recenter, want.recenter);
+    CHECK_INT(vh_opts.show_helptb, want.show_helptb);
+    CHECK_INT(vh_opts.show_actiontb, want.show_actiontb);
+    CHECK_INT(vh_opts.show_minimap, want.show_minimap);
+    CHECK_INT(vh_opts.use_standard_inventory, want.use_standard_inventory);
+    CHECK_INT(vh_opts.use_standard_object_menus, want.use_standard_object_menus);
+    CHECK_INT(vh_opts.messagelines, want.messagelines);
+    CHECK_INT(vh_opts.no_key_translation, want.no_key_translation);
+    CHECK_INT(vh_opts.highlight_cursor_square, want.highlight_cursor_square);
+    CHECK_INT(vh_opts.debug, want.debug);
+    CHECK_STR(vh_opts.macro[0], "abc");
+    CHECK_STR(vh_opts.macro[1], "n5s");
+    CHECK_STR(vh_opts.macro[2], "#pray");
+    CHECK_STR(vh_opts.macro[3], "123456789");
+    CHECK_STR(vh_opts.macro[4], "i");
+    CHECK_STR(vh_opts.macro[5], "Z a .");
+}
+
+
+static int same_options(const struct vh_optstruct *a, const struct vh_optstruct *b)
+{
+    int i;
+
+    for (i = 0; i < 6; i++)
+        if (strcmp(a->macro[i], b->macro[i]))
+            return 0;
+
+    return a->recenter == b->recenter && a->play_music == b->play_music &&
+           a->play_effects == b->play_effects && a->wall_style == b->wall_style &&
+           a->height == b->height && a->width == b->width &&
+           a->fullscreen == b->fullscreen && a->show_helptb == b->show_helptb &&
+           a->show_actiontb == b->show_actiontb && a->show_minimap == b->show_minimap &&
+           a->messagelines == b->messagelines &&
+           a->no_key_translation == b->no_key_translation &&
+           a->use_standard_inventory == b->use_standard_inventory &&
+           a->use_standard_object_menus == b->use_standard_object_menus &&
+           a->highlight_cursor_square == b->highlight_cursor_square &&
+           a->debug == b->debug && a->wall_opacity == b->wall_opacity;
+}
+
+
+/* the opposite of each on/off option, and the defaults themselves */
+static void test_write_round_trip_defaults(void)
+{
+    struct vh_optstruct want;
+
+    vh_opts_set_defaults();
+    want = vh_opts;
+    write_and_read();
+    CHECK(same_options(&vh_opts, &want));
+    want.debug = !want.debug;
+    CHECK(!same_options(&vh_opts, &want));
+
+    vh_opts_set_defaults();
+    vh_opts.wall_style = V_WALL_DISPLAY_STYLE_FULL;
+    vh_opts.wall_opacity = 0.0;
+    vh_opts.recenter = 0;
+    vh_opts.show_helptb = 1;
+    vh_opts.highlight_cursor_square = 1;
+    write_and_read();
+    CHECK_INT(vh_opts.wall_style, V_WALL_DISPLAY_STYLE_FULL);
+    CHECK(vh_opts.wall_opacity == 0.0);
+    CHECK_INT(vh_opts.recenter, 0);
+    CHECK_INT(vh_opts.show_helptb, 1);
+    CHECK_INT(vh_opts.highlight_cursor_square, 1);
+}
+
+
+/* F1 and F2 have macros to start with; a player who empties one does not
+ * get it back at the next start */
+static void test_write_emptied_macro(void)
+{
+    vh_opts_set_defaults();
+    CHECK_STR(vh_opts.macro[0], "n100.");
+    vh_opts.macro[0][0] = '\0';
+    strcpy(vh_opts.macro[3], "s");
+
+    write_and_read();
+
+    CHECK_STR(vh_opts.macro[0], "");
+    CHECK_STR(vh_opts.macro[1], "n20s");
+    CHECK_STR(vh_opts.macro[2], "");
+    CHECK_STR(vh_opts.macro[3], "s");
+}
+
+
+/* ---- the table of sounds ---- */
+
+static const char *found(const char *said)
+{
+    const vh_event_sound *sound = vh_event_sound_find(said);
+
+    return sound ? sound->filename : "(none)";
+}
+
+
+static void test_sound_table(void)
+{
+    vh_event_sounds_clear();
+    CHECK_INT(vh_n_event_sounds, 0);
+    CHECK_STR(found("You hit the newt."), "(none)");
+
+    vh_event_sound_add(V_EVENT_SOUND_TYPE_SND, "You hit", "/game/sound/hit.wav");
+    vh_event_sound_add(V_EVENT_SOUND_TYPE_SND, "You kill", "/game/sound/kill.wav");
+    vh_event_sound_add(V_EVENT_SOUND_TYPE_MUS, "nhfe_music_main_title", "/game/music/title.ogg");
+    vh_event_sound_add(V_EVENT_SOUND_TYPE_SND, "newt", "/game/sound/newt.wav");
+    CHECK_INT(vh_n_event_sounds, 4);
+    CHECK_INT(vh_n_background_songs, 0);
+
+    /* the pattern is somewhere in what the game said */
+    CHECK_STR(found("You kill the jackal!"), "/game/sound/kill.wav");
+    CHECK_STR(found("Suddenly, You kill it."), "/game/sound/kill.wav");
+    CHECK_STR(found("nhfe_music_main_title"), "/game/music/title.ogg");
+    CHECK_INT(vh_event_sound_find("nhfe_music_main_title")->soundtype, V_EVENT_SOUND_TYPE_MUS);
+
+    /* two patterns match: the one that is first in the file */
+    CHECK_STR(found("You hit the newt."), "/game/sound/hit.wav");
+    CHECK_STR(found("The newt bites!"), "/game/sound/newt.wav");
+
+    /* capitals count */
+    CHECK_STR(found("you hit it"), "(none)");
+    CHECK_STR(found("You miss the jackal."), "(none)");
+    CHECK_STR(found(""), "(none)");
+    CHECK_PTR(vh_event_sound_find(NULL), NULL);
+
+    vh_event_sounds_clear();
+    CHECK_INT(vh_n_event_sounds, 0);
+    CHECK_PTR(vh_event_sounds, NULL);
+    CHECK_STR(found("You hit the newt."), "(none)");
+}
+
+
+/* the songs for the background all have one pattern in the file; each
+ * gets a number, so that one of them can be picked */
+static void test_sound_background_songs(void)
+{
+    char name[64];
+
+    vh_event_sounds_clear();
+    vh_event_sound_add(V_EVENT_SOUND_TYPE_MUS, "nhfe_music_background", "/game/music/a.ogg");
+    vh_event_sound_add(V_EVENT_SOUND_TYPE_SND, "You hit", "/game/sound/hit.wav");
+    vh_event_sound_add(V_EVENT_SOUND_TYPE_MUS, "nhfe_music_background", "/game/music/b.ogg");
+    vh_event_sound_add(V_EVENT_SOUND_TYPE_MUS, "nhfe_music_background", "/game/music/c.ogg");
+
+    CHECK_INT(vh_n_event_sounds, 4);
+    CHECK_INT(vh_n_background_songs, 3);
+
+    vh_background_song_name(name, sizeof name, 0);
+    CHECK_STR(name, "nhfe_music_background000");
+    CHECK_STR(found(name), "/game/music/a.ogg");
+    vh_background_song_name(name, sizeof name, 1);
+    CHECK_STR(found(name), "/game/music/b.ogg");
+    vh_background_song_name(name, sizeof name, 2);
+    CHECK_STR(found(name), "/game/music/c.ogg");
+    vh_background_song_name(name, sizeof name, 3);
+    CHECK_STR(found(name), "(none)");
+
+    /* a buffer that is too small is ended */
+    memset(name, 'x', sizeof name);
+    vh_background_song_name(name, 8, 2);
+    CHECK_STR(name, "nhfe_mu");
+
+    /* the count starts again with the table */
+    vh_event_sounds_clear();
+    CHECK_INT(vh_n_background_songs, 0);
+    vh_event_sound_add(V_EVENT_SOUND_TYPE_MUS, "nhfe_music_background", "/game/music/d.ogg");
+    CHECK_STR(found("nhfe_music_background000"), "/game/music/d.ogg");
+
+    vh_event_sounds_clear();
+}
+
+
+static void read_sounds(const char *text, const char *gamedir)
+{
+    FILE *fp = tmpfile();
+
+    if (!fp)
+    {
+        perror("tmpfile");
+        exit(2);
+    }
+    fputs(text, fp);
+    rewind(fp);
+    vh_read_sound_config(fp, gamedir);
+    fclose(fp);
+}
+
+
+static void test_sound_config(void)
+{
+    vh_event_sounds_clear();
+    read_sounds(
+        "% the sounds\n"
+        "\n"
+        "[You hit],SND,[hit.wav]\n"
+        "[nhfe_music_main_title],MUS,[title.ogg]\n"
+        "this line is nothing\n"
+        "[nhfe_music_background],MUS,[one.ogg]\n"
+        "[nhfe_music_background],MUS,[two.ogg]\n"
+        "[You die],RSNG,[]\n"
+        "[cd],CDAU,[3]\n",
+        "/usr/games/lib/vulthack");
+
+    CHECK_INT(vh_n_event_sounds, 6);
+    CHECK_INT(vh_n_background_songs, 2);
+
+    /* effects are in one directory of the game's, music in another */
+    CHECK_STR(found("You hit the newt."), "/usr/games/lib/vulthack/sound/hit.wav");
+    CHECK_INT(vh_event_sound_find("You hit")->soundtype, V_EVENT_SOUND_TYPE_SND);
+    CHECK_STR(found("nhfe_music_main_title"), "/usr/games/lib/vulthack/music/title.ogg");
+    CHECK_STR(found("nhfe_music_background001"), "/usr/games/lib/vulthack/music/two.ogg");
+    CHECK_INT(vh_event_sound_find("You die...")->soundtype, V_EVENT_SOUND_TYPE_RANDOM_SONG);
+    /* a track of a CD is not a file */
+    CHECK_STR(found("cd"), "3");
+
+    /* the player's own file comes after the game's: its sounds are added,
+     * and where both match, the game's is played */
+    read_sounds("[You hit],SND,[mine.wav]\n[You miss],SND,[miss.wav]\n", "/game/");
+    CHECK_INT(vh_n_event_sounds, 8);
+    CHECK_STR(found("You hit the newt."), "/usr/games/lib/vulthack/sound/hit.wav");
+    CHECK_STR(found("You miss the newt."), "/game/sound/miss.wav");
+
+    vh_event_sounds_clear();
+}
+
+
+/* a file name as long as a line allows, in a directory with a long name */
+static void test_sound_config_long_names(void)
+{
+    char line[1100], dir[600];
+    const vh_event_sound *sound;
+
+    memset(dir, 'd', sizeof dir - 1);
+    dir[0] = '/';
+    dir[sizeof dir - 1] = '\0';
+
+    strcpy(line, "[boom],SND,[");
+    memset(line + 12, 'f', 900);
+    strcpy(line + 912, "]\n");
+
+    vh_event_sounds_clear();
+    read_sounds(line, dir);
+    CHECK_INT(vh_n_event_sounds, 1);
+
+    sound = vh_event_sound_find("boom");
+    CHECK(sound != NULL);
+    if (sound)
+    {
+        /* the directory, "/sound/" and the name: nothing is cut off */
+        CHECK_INT(strlen(sound->filename), 599 + 7 + 900);
+        CHECK(!strncmp(sound->filename, dir, 599));
+        CHECK(!strncmp(sound->filename + 599, "/sound/ffff", 11));
+    }
+
+    vh_event_sounds_clear();
+}
+
+
+/* every sound of the shipped file gets into the table */
+static void test_sound_shipped_table(void)
+{
+    FILE *fp = fopen("../gamedata/config/vulthack_sounds.conf", "r");
+    char name[64];
+    int i;
+
+    CHECK(fp != NULL);
+    if (!fp)
+        return;
+
+    vh_event_sounds_clear();
+    vh_read_sound_config(fp, "/game");
+    fclose(fp);
+
+    CHECK(vh_n_event_sounds > 0);
+    for (i = 0; i < vh_n_event_sounds; i++)
+    {
+        CHECK(vh_event_sounds[i]->searchpattern[0] != '\0');
+        if (vh_event_sounds[i]->soundtype == V_EVENT_SOUND_TYPE_SND)
+            CHECK(!strncmp(vh_event_sounds[i]->filename, "/game/sound/", 12));
+        else if (vh_event_sounds[i]->soundtype == V_EVENT_SOUND_TYPE_MUS)
+            CHECK(!strncmp(vh_event_sounds[i]->filename, "/game/music/", 12));
+    }
+
+    /* each song for the background can be found by its number */
+    for (i = 0; i < vh_n_background_songs; i++)
+    {
+        vh_background_song_name(name, sizeof name, i);
+        CHECK(vh_event_sound_find(name) != NULL);
+    }
+
+    vh_event_sounds_clear();
+}
+
+
+/* ---- the interface options menu ---- */
+
+static const char *label(int id)
+{
+    static char buf[64];
+
+    vh_iface_opt_label(id, buf, sizeof buf);
+    return buf;
+}
+
+
+static void test_iface_opt_labels(void)
+{
+    char small[12];
+
+    vh_opts_set_defaults();
+    vh_opts.recenter = 1;
+
+    CHECK_STR(label(V_IOMID_RECENTER), "Recenter after movement\t[yes]");
+    CHECK_STR(label(V_IOMID_PLAY_MUSIC), "Play music\t[no]");
+    CHECK_STR(label(V_IOMID_PLAY_EFFECTS), "Play effects\t[no]");
+    CHECK_STR(label(V_IOMID_WALL_STYLE), "Wall style\t[full]");
+    CHECK_STR(label(V_IOMID_WALL_OPACITY), "Wall opacity\t[1.0]");
+    CHECK_STR(label(V_IOMID_WIDTH), "Width\t[1280]");
+    CHECK_STR(label(V_IOMID_HEIGHT), "Height\t[960]");
+    CHECK_STR(label(V_IOMID_FULLSCREEN), "Fullscreen mode\t[no]");
+    CHECK_STR(label(V_IOMID_HELPTB), "Show helpbar\t[yes]");
+    CHECK_STR(label(V_IOMID_ACTIONTB), "Show actionbar\t[yes]");
+    CHECK_STR(label(V_IOMID_MINIMAP), "Show minimap\t[yes]");
+    CHECK_STR(label(V_IOMID_USESTANDARDINVENTORY), "Use plain inventory\t[no]");
+    CHECK_STR(label(V_IOMID_USESTANDARDOBJMENUS), "Use plain object menus\t[no]");
+    CHECK_STR(label(V_IOMID_MESSAGELINES), "Message lines\t[3]");
+    CHECK_STR(label(V_IOMID_KEYROTATION), "Disable key rotation\t[no]");
+    CHECK_STR(label(V_IOMID_HIGHLIGHT_CURSOR_SQUARE), "Highlight under the cursor\t[yes]");
+    CHECK_STR(label(V_IOMID_DEBUG), "Run-time debugging\t[no]");
+    CHECK_STR(label(V_IOMID_MACROS), "F1 macro\t[n100.]");
+    CHECK_STR(label(V_IOMID_MACROS + 1), "F2 macro\t[n20s]");
+    CHECK_STR(label(V_IOMID_MACROS + 5), "F6 macro\t[]");
+
+    /* the other value of each */
+    vh_opts.recenter = 0;
+    vh_opts.play_music = 1;
+    vh_opts.wall_style = V_WALL_DISPLAY_STYLE_HALF_HEIGHT;
+    vh_opts.wall_opacity = 0.25;
+    vh_opts.debug = 1;
+    CHECK_STR(label(V_IOMID_RECENTER), "Recenter after movement\t[no]");
+    CHECK_STR(label(V_IOMID_PLAY_MUSIC), "Play music\t[yes]");
+    CHECK_STR(label(V_IOMID_WALL_STYLE), "Wall style\t[half-height]");
+    CHECK_STR(label(V_IOMID_WALL_OPACITY), "Wall opacity\t[0.2]");
+    CHECK_STR(label(V_IOMID_DEBUG), "Run-time debugging\t[yes]");
+
+    /* not an option: there are six macros */
+    CHECK_INT(vh_iface_opt_label(0, small, sizeof small), 0);
+    CHECK_STR(small, "");
+    CHECK_INT(vh_iface_opt_label(V_IOMID_MACROS + 6, small, sizeof small), 0);
+    CHECK_INT(vh_iface_opt_label(V_IOMID_MACROS - 1, small, sizeof small), 0);
+    CHECK_INT(vh_iface_opt_label(-5, small, sizeof small), 0);
+
+    /* a buffer that is too small is ended */
+    memset(small, 'x', sizeof small);
+    CHECK_INT(vh_iface_opt_label(V_IOMID_RECENTER, small, sizeof small), 1);
+    CHECK_STR(small, "Recenter af");
+}
+
+
+/* every line of the menu is an option with a text, and each comes once */
+static void test_iface_opt_ids(void)
+{
+    char buf[64];
+    int seen[V_IOMID_MACROS + 6];
+    int i, id, count = 0;
+
+    memset(seen, 0, sizeof seen);
+    for (i = 0; (id = vh_iface_opt_id(i)) != 0; i++)
+    {
+        CHECK(id > 0 && id < V_IOMID_MACROS + 6);
+        if (id > 0 && id < V_IOMID_MACROS + 6)
+        {
+            CHECK_INT(seen[id], 0);
+            seen[id] = 1;
+        }
+        CHECK_INT(vh_iface_opt_label(id, buf, sizeof buf), 1);
+        CHECK(strchr(buf, '\t') != NULL);
+        count++;
+    }
+
+    /* 17 options and 6 macros */
+    CHECK_INT(count, 23);
+    CHECK_INT(vh_iface_opt_id(0), V_IOMID_RECENTER);
+    CHECK_INT(vh_iface_opt_id(22), V_IOMID_MACROS + 5);
+    CHECK_INT(vh_iface_opt_id(23), 0);
+    CHECK_INT(vh_iface_opt_id(-1), 0);
+    CHECK_INT(vh_iface_opt_id(1000), 0);
+}
+
+
+/* what the player types for an option that takes a value */
+static void test_iface_opt_set_text(void)
+{
+    struct vh_optstruct before;
+
+    vh_opts_set_defaults();
+
+    CHECK_INT(vh_iface_opt_set_text(V_IOMID_WALL_OPACITY, "0.5"), 1);
+    CHECK(vh_opts.wall_opacity == 0.5);
+    vh_iface_opt_set_text(V_IOMID_WALL_OPACITY, "0");
+    CHECK(vh_opts.wall_opacity == 0.0);
+    vh_iface_opt_set_text(V_IOMID_WALL_OPACITY, "1");
+    CHECK(vh_opts.wall_opacity == 1.0);
+    /* out of range, or not a number at all */
+    vh_opts.wall_opacity = 0.5;
+    vh_iface_opt_set_text(V_IOMID_WALL_OPACITY, "1.5");
+    CHECK(vh_opts.wall_opacity == 1.0);
+    vh_opts.wall_opacity = 0.5;
+    vh_iface_opt_set_text(V_IOMID_WALL_OPACITY, "-0.1");
+    CHECK(vh_opts.wall_opacity == 1.0);
+    vh_opts.wall_opacity = 0.5;
+    vh_iface_opt_set_text(V_IOMID_WALL_OPACITY, "nan");
+    CHECK(vh_opts.wall_opacity == 1.0);
+    vh_iface_opt_set_text(V_IOMID_WALL_OPACITY, "");
+    CHECK(vh_opts.wall_opacity == 0.0);
+
+    CHECK_INT(vh_iface_opt_set_text(V_IOMID_WIDTH, "1680"), 1);
+    CHECK_INT(vh_opts.width, 1680);
+    vh_iface_opt_set_text(V_IOMID_WIDTH, "100");
+    CHECK_INT(vh_opts.width, 640);
+    vh_iface_opt_set_text(V_IOMID_WIDTH, "wide");
+    CHECK_INT(vh_opts.width, 640);
+    vh_iface_opt_set_text(V_IOMID_WIDTH, "-1");
+    CHECK_INT(vh_opts.width, 640);
+
+    CHECK_INT(vh_iface_opt_set_text(V_IOMID_HEIGHT, "1050"), 1);
+    CHECK_INT(vh_opts.height, 1050);
+    vh_iface_opt_set_text(V_IOMID_HEIGHT, "");
+    CHECK_INT(vh_opts.height, 510);
+
+    CHECK_INT(vh_iface_opt_set_text(V_IOMID_MESSAGELINES, "10"), 1);
+    CHECK_INT(vh_opts.messagelines, 10);
+    vh_iface_opt_set_text(V_IOMID_MESSAGELINES, "1");
+    CHECK_INT(vh_opts.messagelines, 1);
+    vh_iface_opt_set_text(V_IOMID_MESSAGELINES, "11");
+    CHECK_INT(vh_opts.messagelines, 3);
+    vh_iface_opt_set_text(V_IOMID_MESSAGELINES, "0");
+    CHECK_INT(vh_opts.messagelines, 3);
+    vh_iface_opt_set_text(V_IOMID_MESSAGELINES, "many");
+    CHECK_INT(vh_opts.messagelines, 3);
+
+    /* an on/off option, and what is no option, take no text and change nothing */
+    before = vh_opts;
+    CHECK_INT(vh_iface_opt_set_text(V_IOMID_RECENTER, "1"), 0);
+    CHECK_INT(vh_iface_opt_set_text(V_IOMID_DEBUG, "1"), 0);
+    CHECK_INT(vh_iface_opt_set_text(0, "1"), 0);
+    CHECK_INT(vh_iface_opt_set_text(V_IOMID_MACROS + 6, "zzz"), 0);
+    CHECK_INT(vh_iface_opt_set_text(V_IOMID_MACROS - 1, "zzz"), 0);
+    CHECK(same_options(&vh_opts, &before));
+}
+
+
+/* a macro holds nine keys; the text field takes far more */
+static void test_iface_opt_macros(void)
+{
+    char typed[256];
+
+    vh_opts_set_defaults();
+
+    CHECK_INT(vh_iface_opt_set_text(V_IOMID_MACROS, "#pray"), 1);
+    CHECK_STR(vh_opts.macro[0], "#pray");
+    CHECK_INT(vh_iface_opt_set_text(V_IOMID_MACROS + 5, "123456789"), 1);
+    CHECK_STR(vh_opts.macro[5], "123456789");
+
+    /* too long: the first nine, and the macro after it is untouched */
+    memset(typed, 'k', sizeof typed - 1);
+    typed[sizeof typed - 1] = '\0';
+    strcpy(vh_opts.macro[3], "next");
+    vh_iface_opt_set_text(V_IOMID_MACROS + 2, typed);
+    CHECK_STR(vh_opts.macro[2], "kkkkkkkkk");
+    CHECK_STR(vh_opts.macro[3], "next");
+    vh_iface_opt_set_text(V_IOMID_MACROS + 5, typed);
+    CHECK_STR(vh_opts.macro[5], "kkkkkkkkk");
+
+    /* emptied */
+    vh_iface_opt_set_text(V_IOMID_MACROS + 1, "");
+    CHECK_STR(vh_opts.macro[1], "");
+    CHECK_STR(vh_opts.macro[0], "#pray");
+}
+
 int main(void)
 {
     RUN(test_defaults);
@@ -453,6 +1003,18 @@ int main(void)
     RUN(test_sound_line);
     RUN(test_sound_line_malformed);
     RUN(test_sound_shipped_config);
+    RUN(test_sound_table);
+    RUN(test_sound_background_songs);
+    RUN(test_sound_config);
+    RUN(test_sound_config_long_names);
+    RUN(test_sound_shipped_table);
+    RUN(test_write_round_trip);
+    RUN(test_write_round_trip_defaults);
+    RUN(test_write_emptied_macro);
+    RUN(test_iface_opt_labels);
+    RUN(test_iface_opt_ids);
+    RUN(test_iface_opt_set_text);
+    RUN(test_iface_opt_macros);
 #ifndef WIN32
     RUN(test_userdir);
     RUN(test_make_dirs);

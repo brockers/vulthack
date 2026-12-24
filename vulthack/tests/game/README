@@ -75,7 +75,8 @@ tile chosen for what is on a square, what a click does, and that the game,
 given what the interface produced for the click, does what was meant;
 test_tileconfig.c the tile configuration: that the shipped file gives
 everything in this game a picture that loads, and that a configuration is
-read as it is written.
+read as it is written; test_gfl.c writing a picture to a PNG file and
+reading it back, and that a file that cannot be written is reported.
 
 Prefer a unit test in the directory above wherever the code can be made to
 do without the game: those run in a second on any machine.

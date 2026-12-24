@@ -118,6 +118,55 @@ typedef struct {
 
 extern int vh_wheel_steps(vh_wheel *wheel, float amount);
 
+/* ---- memory and strings ---- */
+
+/* Memory that is always there: when the system has none left, these end
+ * the game through the handler (the game's puts a line in the log and
+ * closes the window first) and do not return NULL.  The count and size
+ * are multiplied with a check for overflow. */
+typedef void (*vh_nomem_fn)(const char *file, int line);
+
+extern void vh_set_nomem_handler(vh_nomem_fn handler);
+extern void *vh_alloc_at(size_t count, size_t size, int zeroed,
+                         const char *file, int line);
+extern void *vh_realloc_at(void *ptr, size_t count, size_t size,
+                           const char *file, int line);
+extern char *vh_strdup_at(const char *str, const char *file, int line);
+
+#define vh_xmalloc(size) vh_alloc_at(1, (size), 0, __FILE__, __LINE__)
+#define vh_xcalloc(count, size) vh_alloc_at((count), (size), 1, __FILE__, __LINE__)
+#define vh_xrealloc(ptr, count, size) \
+    vh_realloc_at((ptr), (count), (size), __FILE__, __LINE__)
+#define vh_xstrdup(str) vh_strdup_at((str), __FILE__, __LINE__)
+
+/* copy or append as much of src as fits into dst, which holds size bytes,
+ * and always end it; the result is the length the whole text would have
+ * had, so "result >= size" says that some of it was left out */
+extern size_t vh_strlcpy(char *dst, const char *src, size_t size);
+extern size_t vh_strlcat(char *dst, const char *src, size_t size);
+
+/* base/subdir1/subdir2/name, where either subdir may be NULL; the caller
+ * frees it */
+extern char *vh_join_path(const char *base, const char *subdir1,
+                          const char *subdir2, const char *name);
+
+/* ---- movement keys on the tilted map ---- */
+
+extern int vh_rotate_key(int key, int num_pad, int no_rotation, int *last_key);
+extern int vh_keypad_to_letter(int key, int shift, int num_pad);
+
+/* ---- the messages the game has shown ---- */
+
+/* how many are kept */
+#define V_MESSAGEBUF_SIZE 512
+
+extern void vh_messages_put(const char *str, int turn);
+extern char *vh_messages_get(int offset, int *age);
+extern void vh_messages_setshown(int first);
+extern int vh_messages_getshown(void);
+extern char *vh_messages_oldest(int init);
+extern void vh_messages_destroy(void);
+
 extern int vh_env_names_library(const char *name);
 #ifndef WIN32
 extern int vh_env_drop_libraries(void);

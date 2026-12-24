@@ -520,8 +520,7 @@ static void vh_toggle_map(void)
         txt = vh_create_window_internal(0, map, V_WINTYPE_TEXT);
         txt->x = map->w/2;
         txt->y = 48;
-        txt->caption = malloc(128);
-        txt->caption[0] = 0;
+        txt->caption = vh_xcalloc(V_MAP_TITLE_SIZE, 1);
 
         vh_create_hotspot(598, 11, 28, 24, 1, map, "Close map");
         map->last_child->abs_x = map->last_child->x + map->x;

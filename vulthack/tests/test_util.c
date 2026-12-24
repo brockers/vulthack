@@ -6,6 +6,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <setjmp.h>
+#include <stdint.h>
 #include "vtest.h"
 #include "vh_util.h"
 
@@ -1285,6 +1287,481 @@ static void test_fopen_nofollow(void)
 }
 
 
+
+/* ---- memory and strings ---- */
+
+static jmp_buf nomem_jump;
+static const char *nomem_file;
+static int nomem_line, nomem_calls;
+
+static void nomem_handler(const char *file, int line)
+{
+    nomem_file = file;
+    nomem_line = line;
+    nomem_calls++;
+    longjmp(nomem_jump, 1);
+}
+
+
+static void test_alloc(void)
+{
+    char *mem, *copy;
+    int *numbers;
+    int i, all_zero = 1;
+
+    /* nothing is still something: NULL never comes back */
+    mem = vh_xmalloc(0);
+    CHECK(mem != NULL);
+    free(mem);
+    mem = vh_xcalloc(0, 8);
+    CHECK(mem != NULL);
+    free(mem);
+    mem = vh_xrealloc(NULL, 0, 8);
+    CHECK(mem != NULL);
+    free(mem);
+
+    mem = vh_xcalloc(100, 3);
+    for (i = 0; i < 300; i++)
+        if (mem[i])
+            all_zero = 0;
+    CHECK(all_zero);
+    free(mem);
+
+    /* growing keeps what was there; NULL grows from nothing */
+    numbers = vh_xrealloc(NULL, 2, sizeof(int));
+    numbers[0] = 11;
+    numbers[1] = 22;
+    numbers = vh_xrealloc(numbers, 2000, sizeof(int));
+    numbers[1999] = 33;
+    CHECK_INT(numbers[0], 11);
+    CHECK_INT(numbers[1], 22);
+    free(numbers);
+
+    copy = vh_xstrdup("a potion of healing");
+    CHECK_STR(copy, "a potion of healing");
+    free(copy);
+    copy = vh_xstrdup("");
+    CHECK_STR(copy, "");
+    free(copy);
+    CHECK_PTR(vh_xstrdup(NULL), NULL);
+}
+
+
+/* a size that cannot be had ends in the handler, not in a NULL or in a
+ * block that is smaller than was asked for */
+static void test_alloc_no_memory(void)
+{
+    volatile int came_back = 0;
+    char *volatile kept = vh_xstrdup("kept");
+
+    vh_set_nomem_handler(nomem_handler);
+    nomem_calls = 0;
+
+    if (!setjmp(nomem_jump))
+    {
+        /* count * size wraps round to 16 */
+        (void) vh_xcalloc(SIZE_MAX / 2 + 9, 2);
+        came_back = 1;
+    }
+    CHECK_INT(came_back, 0);
+    CHECK_INT(nomem_calls, 1);
+    CHECK(nomem_file && strstr(nomem_file, "test_util.c"));
+    CHECK(nomem_line > 0);
+
+    if (!setjmp(nomem_jump))
+    {
+        (void) vh_xrealloc(kept, SIZE_MAX / 4 + 2, 4);
+        came_back = 1;
+    }
+    CHECK_INT(came_back, 0);
+    CHECK_INT(nomem_calls, 2);
+    /* what was to grow is still there */
+    CHECK_STR(kept, "kept");
+
+    free(kept);
+    vh_set_nomem_handler(NULL);
+}
+
+
+static void test_strlcpy(void)
+{
+    char buf[8];
+
+    memset(buf, 'x', sizeof buf);
+    CHECK_INT(vh_strlcpy(buf, "sword", sizeof buf), 5);
+    CHECK_STR(buf, "sword");
+
+    /* exactly as much as fits */
+    CHECK_INT(vh_strlcpy(buf, "1234567", sizeof buf), 7);
+    CHECK_STR(buf, "1234567");
+
+    /* too long: cut off and ended, and the result says so */
+    memset(buf, 'x', sizeof buf);
+    CHECK_INT(vh_strlcpy(buf, "12345678", sizeof buf), 8);
+    CHECK_STR(buf, "1234567");
+    CHECK_INT(vh_strlcpy(buf, "a very long name indeed", sizeof buf), 23);
+    CHECK_STR(buf, "a very ");
+
+    CHECK_INT(vh_strlcpy(buf, "", sizeof buf), 0);
+    CHECK_STR(buf, "");
+
+    /* room for the end only, and for nothing at all */
+    buf[0] = 'x';
+    CHECK_INT(vh_strlcpy(buf, "abc", 1), 3);
+    CHECK_STR(buf, "");
+    buf[0] = 'x';
+    CHECK_INT(vh_strlcpy(buf, "abc", 0), 3);
+    CHECK_INT(buf[0], 'x');
+}
+
+
+static void test_strlcat(void)
+{
+    char buf[8];
+
+    buf[0] = '\0';
+    CHECK_INT(vh_strlcat(buf, "ab", sizeof buf), 2);
+    CHECK_INT(vh_strlcat(buf, "cd", sizeof buf), 4);
+    CHECK_STR(buf, "abcd");
+
+    /* exactly as much as fits */
+    CHECK_INT(vh_strlcat(buf, "efg", sizeof buf), 7);
+    CHECK_STR(buf, "abcdefg");
+
+    /* full: nothing is added */
+    CHECK_INT(vh_strlcat(buf, "h", sizeof buf), 8);
+    CHECK_STR(buf, "abcdefg");
+
+    /* too long: cut off and ended */
+    vh_strlcpy(buf, "abcd", sizeof buf);
+    CHECK_INT(vh_strlcat(buf, "efghij", sizeof buf), 10);
+    CHECK_STR(buf, "abcdefg");
+
+    /* a destination without an end is left alone */
+    memset(buf, 'x', sizeof buf);
+    CHECK_INT(vh_strlcat(buf, "abc", sizeof buf), 11);
+    CHECK_INT(buf[7], 'x');
+
+    CHECK_INT(vh_strlcat(buf, "abc", 0), 3);
+}
+
+
+static void check_path(const char *base, const char *sub1, const char *sub2,
+                       const char *name, const char *want)
+{
+    char *path = vh_join_path(base, sub1, sub2, name);
+
+    CHECK_STR(path, want);
+    free(path);
+}
+
+
+static void test_join_path(void)
+{
+    check_path("/usr/games/lib/vulthack", "config", NULL, "vulthack.conf",
+               "/usr/games/lib/vulthack/config/vulthack.conf");
+    check_path("/game", "graphics", "tiles", "floor.png", "/game/graphics/tiles/floor.png");
+    check_path("/game", NULL, "tiles", "floor.png", "/game/tiles/floor.png");
+    check_path("/game", NULL, NULL, "scree000.png", "/game/scree000.png");
+
+    /* a separator that is there already is not doubled */
+    check_path("/game/", "sound/", NULL, "hit.wav", "/game/sound/hit.wav");
+    check_path("/", "config", NULL, "x", "/config/x");
+
+    /* no directory to start from: a name from where the game runs */
+    check_path("", "config", NULL, "x", "config/x");
+    check_path("", NULL, NULL, "x", "x");
+    check_path("/game", "", NULL, "x", "/game/x");
+    check_path("/game", "music", NULL, "", "/game/music/");
+}
+
+
+/* ---- movement keys ---- */
+
+static int rotated(int key, int num_pad)
+{
+    int last = 0;
+
+    return vh_rotate_key(key, num_pad, 0, &last);
+}
+
+
+/* each key moves the hero the way it points on the screen, where the map
+ * is turned by 45 degrees: "l", to the right, is the game's "u", north-east */
+static void test_rotate_key_letters(void)
+{
+    static const char keys[] = "hjklyubn";
+    static const char want[] = "bnyuhkjl";
+    int i, last = 0;
+
+    for (i = 0; keys[i]; i++)
+    {
+        CHECK_INT(rotated(keys[i], 0), want[i]);
+        /* the capitals run, the same way */
+        CHECK_INT(rotated(keys[i] - 'a' + 'A', 0), want[i] - 'a' + 'A');
+    }
+
+    /* everything else is as typed */
+    CHECK_INT(rotated('.', 0), '.');
+    CHECK_INT(rotated(',', 0), ',');
+    CHECK_INT(rotated('s', 0), 's');
+    CHECK_INT(rotated('i', 0), 'i');
+    CHECK_INT(rotated('<', 0), '<');
+    CHECK_INT(rotated('\033', 0), '\033');
+    CHECK_INT(rotated('\n', 0), '\n');
+    CHECK_INT(rotated(0, 0), 0);
+    /* ^N is '.' without bit 5 */
+    CHECK_INT(rotated('N' & 0x1f, 0), 'N' & 0x1f);
+    /* control and meta keys of the movement letters */
+    CHECK_INT(rotated('H' & 0x1f, 0), 'H' & 0x1f);
+    CHECK_INT(rotated('j' | 0x80, 0), 'j' | 0x80);
+    CHECK_INT(rotated(1000, 0), 1000);
+    CHECK_INT(rotated(-1, 0), -1);
+
+    /* the digits are counts here */
+    for (i = '0'; i <= '9'; i++)
+        CHECK_INT(rotated(i, 0), i);
+
+    /* the option that turns all of this off */
+    CHECK_INT(vh_rotate_key('l', 0, 1, &last), 'l');
+    CHECK_INT(vh_rotate_key('8', 1, 1, &last), '8');
+}
+
+
+static void test_rotate_key_number_pad(void)
+{
+    static const char keys[] = "123456789";
+    static const char want[] = "236159478";
+    int i;
+
+    for (i = 0; keys[i]; i++)
+        CHECK_INT(rotated(keys[i], 1), want[i]);
+
+    /* 0 is not a direction: it used to be looked up before the start of
+     * the table */
+    CHECK_INT(rotated('0', 1), '0');
+
+    /* the letters are commands here */
+    CHECK_INT(rotated('h', 1), 'h');
+    CHECK_INT(rotated('L', 1), 'L');
+    CHECK_INT(rotated('.', 1), '.');
+}
+
+
+/* with the number pad, "n" starts a count: n20s searches twenty times */
+static void test_rotate_key_count(void)
+{
+    int last = 0;
+
+    CHECK_INT(vh_rotate_key('n', 1, 0, &last), 'n');
+    CHECK_INT(vh_rotate_key('2', 1, 0, &last), '2');
+    CHECK_INT(vh_rotate_key('0', 1, 0, &last), '0');
+    CHECK_INT(vh_rotate_key('s', 1, 0, &last), 's');
+    /* the count is over: a direction again */
+    CHECK_INT(vh_rotate_key('2', 1, 0, &last), '3');
+    CHECK_INT(vh_rotate_key('8', 1, 0, &last), '7');
+}
+
+
+static void test_keypad_to_letter(void)
+{
+    static const char keys[] = "123456789";
+    static const char want[] = "bjnh.lyku";
+    int i;
+
+    for (i = 0; keys[i]; i++)
+    {
+        CHECK_INT(vh_keypad_to_letter(keys[i], 0, 0), want[i]);
+        /* with the number pad the digits move by themselves */
+        CHECK_INT(vh_keypad_to_letter(keys[i], 0, 1), keys[i]);
+        CHECK_INT(vh_keypad_to_letter(keys[i], 1, 1), keys[i]);
+    }
+
+    /* shift runs */
+    CHECK_INT(vh_keypad_to_letter('4', 1, 0), 'H');
+    CHECK_INT(vh_keypad_to_letter('9', 1, 0), 'U');
+    CHECK_INT(vh_keypad_to_letter('5', 1, 0), '.');
+
+    /* 0 is not a direction */
+    CHECK_INT(vh_keypad_to_letter('0', 0, 0), '0');
+    CHECK_INT(vh_keypad_to_letter('0', 1, 0), '0');
+
+    CHECK_INT(vh_keypad_to_letter('h', 0, 0), 'h');
+    CHECK_INT(vh_keypad_to_letter('.', 0, 0), '.');
+    CHECK_INT(vh_keypad_to_letter(0, 0, 0), 0);
+    CHECK_INT(vh_keypad_to_letter(1000, 0, 0), 1000);
+}
+
+
+/* ---- the message history ---- */
+
+static const char *message(int offset)
+{
+    int age;
+    const char *msg = vh_messages_get(offset, &age);
+
+    return msg ? msg : "(none)";
+}
+
+
+static int message_turn(int offset)
+{
+    int age = -1;
+
+    vh_messages_get(offset, &age);
+    return age;
+}
+
+
+static void test_messages(void)
+{
+    vh_messages_destroy();
+
+    /* nothing yet */
+    CHECK_STR(message(0), "(none)");
+    CHECK_INT(message_turn(0), 0);
+    CHECK_INT(vh_messages_getshown(), 0);
+    CHECK_PTR(vh_messages_oldest(1), NULL);
+
+    vh_messages_put("You see here a dagger.", 7);
+    vh_messages_put("You hit the newt.", 8);
+    vh_messages_put("You kill the newt!", 9);
+    vh_messages_put(NULL, 10);
+
+    CHECK_STR(message(0), "You kill the newt!");
+    CHECK_INT(message_turn(0), 9);
+    CHECK_STR(message(1), "You hit the newt.");
+    CHECK_INT(message_turn(1), 8);
+    CHECK_STR(message(2), "You see here a dagger.");
+    CHECK_STR(message(3), "(none)");
+    CHECK_INT(message_turn(3), 0);
+
+    /* the turn is not asked for */
+    CHECK_STR(vh_messages_get(1, NULL), "You hit the newt.");
+
+    vh_messages_destroy();
+}
+
+
+/* looking back: the message area shows an older one as its last */
+static void test_messages_shown(void)
+{
+    vh_messages_destroy();
+
+    /* before there is any message */
+    vh_messages_setshown(1);
+    CHECK_STR(message(0), "(none)");
+    vh_messages_setshown(0);
+
+    vh_messages_put("one", 1);
+    vh_messages_put("two", 2);
+    vh_messages_put("three", 3);
+
+    vh_messages_setshown(1);
+    CHECK_INT(vh_messages_getshown(), 1);
+    CHECK_STR(message(0), "two");
+    CHECK_STR(message(1), "one");
+    /* a negative offset is newer than what is shown */
+    CHECK_STR(message(-1), "three");
+    CHECK_STR(message(-2), "(none)");
+
+    vh_messages_setshown(2);
+    CHECK_INT(vh_messages_getshown(), 2);
+    CHECK_STR(message(0), "one");
+    CHECK_STR(message(-vh_messages_getshown()), "three");
+
+    /* a new message is shown at once */
+    vh_messages_put("four", 4);
+    CHECK_INT(vh_messages_getshown(), 0);
+    CHECK_STR(message(0), "four");
+
+    vh_messages_destroy();
+}
+
+
+static void test_messages_oldest_first(void)
+{
+    vh_messages_destroy();
+
+    vh_messages_put("one", 1);
+    vh_messages_put("two", 2);
+    vh_messages_put("three", 3);
+
+    CHECK_STR(vh_messages_oldest(1), "one");
+    CHECK_STR(vh_messages_oldest(0), "two");
+    CHECK_STR(vh_messages_oldest(0), "three");
+    CHECK_PTR(vh_messages_oldest(0), NULL);
+    CHECK_PTR(vh_messages_oldest(0), NULL);
+
+    /* and again from the start; looking back does not change the order */
+    vh_messages_setshown(2);
+    CHECK_STR(vh_messages_oldest(1), "one");
+    CHECK_STR(vh_messages_oldest(0), "two");
+
+    vh_messages_destroy();
+}
+
+
+/* more messages than are kept: the oldest make way */
+static void test_messages_full(void)
+{
+    char text[32];
+    int i;
+
+    vh_messages_destroy();
+
+    for (i = 0; i < V_MESSAGEBUF_SIZE + 5; i++)
+    {
+        snprintf(text, sizeof text, "message %d", i);
+        vh_messages_put(text, i);
+    }
+
+    snprintf(text, sizeof text, "message %d", V_MESSAGEBUF_SIZE + 4);
+    CHECK_STR(message(0), text);
+    CHECK_INT(message_turn(0), V_MESSAGEBUF_SIZE + 4);
+
+    /* the oldest that is left */
+    CHECK_STR(message(V_MESSAGEBUF_SIZE - 1), "message 5");
+    CHECK_STR(vh_messages_oldest(1), "message 5");
+    CHECK_STR(vh_messages_oldest(0), "message 6");
+
+    /* no further back than that, whatever is asked for */
+    CHECK_STR(message(V_MESSAGEBUF_SIZE), "(none)");
+    CHECK_STR(message(V_MESSAGEBUF_SIZE * 3), "(none)");
+    CHECK_STR(message(-V_MESSAGEBUF_SIZE), "(none)");
+    CHECK_STR(message(-V_MESSAGEBUF_SIZE * 3), "(none)");
+
+    /* looking back further than there are messages comes round again */
+    vh_messages_setshown(V_MESSAGEBUF_SIZE + 1);
+    CHECK_INT(vh_messages_getshown(), 1);
+    vh_messages_setshown(-1);
+    CHECK_INT(vh_messages_getshown(), V_MESSAGEBUF_SIZE - 1);
+
+    vh_messages_destroy();
+}
+
+
+/* the history is thrown away when a game ends, and the next game in the
+ * same run starts a new one */
+static void test_messages_start_again(void)
+{
+    vh_messages_destroy();
+    vh_messages_put("the old game", 100);
+    vh_messages_destroy();
+    vh_messages_destroy();
+
+    CHECK_STR(message(0), "(none)");
+    CHECK_PTR(vh_messages_oldest(1), NULL);
+
+    vh_messages_put("the new game", 1);
+    CHECK_STR(message(0), "the new game");
+    CHECK_STR(message(1), "(none)");
+    CHECK_STR(vh_messages_oldest(1), "the new game");
+    CHECK_PTR(vh_messages_oldest(0), NULL);
+
+    vh_messages_destroy();
+}
+
 int main(void)
 {
     RUN(test_view_centre_is_window_centre);
@@ -1334,5 +1811,19 @@ int main(void)
     RUN(test_extcmd_menu_text);
     RUN(test_name_menu_labels);
     RUN(test_loot_menu_labels);
+    RUN(test_alloc);
+    RUN(test_alloc_no_memory);
+    RUN(test_strlcpy);
+    RUN(test_strlcat);
+    RUN(test_join_path);
+    RUN(test_rotate_key_letters);
+    RUN(test_rotate_key_number_pad);
+    RUN(test_rotate_key_count);
+    RUN(test_keypad_to_letter);
+    RUN(test_messages);
+    RUN(test_messages_shown);
+    RUN(test_messages_oldest_first);
+    RUN(test_messages_full);
+    RUN(test_messages_start_again);
     return vtest_done();
 }

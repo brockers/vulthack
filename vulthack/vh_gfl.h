@@ -9,7 +9,7 @@
 extern SDL_Surface *vh_load_surface(char *srcbuf, unsigned int buflen);
 extern SDL_Surface *vh_load_graphic(const char *subdir, const char *name);
 
-extern void vh_save_png(SDL_Surface * surface, char* filename, int with_alpha);
+extern int vh_save_png(SDL_Surface * surface, char* filename, int with_alpha);
 
 extern void vh_save_screenshot(void);
 

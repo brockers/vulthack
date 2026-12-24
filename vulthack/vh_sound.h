@@ -11,15 +11,8 @@
 #define V_MAX_CACHED_SOUNDS 40
 
 
-/* the event sound types (V_EVENT_SOUND_TYPE_*) are in vh_opt.h */
+/* the table of event sounds and its types are in vh_opt.h */
 #include "vh_opt.h"
-
-
-typedef struct {
-    char * searchpattern;
-    int soundtype;
-    char * filename;
-} vh_event_sound;
 
 
 typedef struct {
@@ -35,9 +28,6 @@ extern void vh_stop_music(void);
 
 
 extern vh_cached_sound * vh_cached_sounds;
-extern vh_event_sound ** vh_event_sounds;
-extern int vh_n_event_sounds;
-extern int vh_n_background_songs;
 
 
 #endif

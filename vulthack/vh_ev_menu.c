@@ -147,7 +147,7 @@ int vh_eventh_menu(struct window* handler, struct window* target,
     struct window * winelem;
     point mouse, oldpos;
     int key, cmd;
-    char * str_to_find;
+    char str_to_find[V_INPUT_SIZE];
 
     /* menus use the normal cursor */
     if (event->type == VH_MOUSEMOTION)
@@ -263,15 +263,14 @@ int vh_eventh_menu(struct window* handler, struct window* target,
                 return V_EVENT_HANDLED_REDRAW;
 
             case VH_MENU_SEARCH:
-                str_to_find = malloc(512);
                 str_to_find[0] = '\0';
-                if (vh_get_input(-1, -1, "What are you looking for?", str_to_find) != -1)
+                if (vh_get_input(-1, -1, "What are you looking for?", str_to_find,
+                                 sizeof(str_to_find)) != -1)
                 {
                     winelem = vh_find_caption(handler, str_to_find, 1);
                     if (winelem)
                         vh_scrollto(handler, V_SCROLL_PIXEL_ABS, winelem->y);
                 }
-                free(str_to_find);
                 handler->need_redraw = 1;
                 return V_EVENT_HANDLED_REDRAW;
 

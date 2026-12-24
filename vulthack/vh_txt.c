@@ -35,7 +35,7 @@ int vh_load_font (int font_id, const char * ttf_filename, int fontindex, int poi
             return FALSE;
 
         if (!vh_fonts)
-            vh_fonts = calloc(VH_MAX_FONTS, sizeof(struct vh_font));
+            vh_fonts = vh_xcalloc(VH_MAX_FONTS, sizeof(struct vh_font));
     }
 
     /* font_id should always be passed as a #define, which is always <  VH_MAX_FONTS */
@@ -79,10 +79,9 @@ int vh_put_text (int font_id, const char *str, SDL_Surface *dest, int x, int y, 
 
     /* sanitize the input string of unprintable characters */
     len = strlen(str);
-    cleaned_str = malloc(len+1);
-    strcpy(cleaned_str, str);
+    cleaned_str = vh_xstrdup(str);
     for (i = 0; i < len; i++)
-        if (!isprint(cleaned_str[i]))
+        if (!isprint((unsigned char) cleaned_str[i]))
             cleaned_str[i] = ' ';
 
 
@@ -142,7 +141,7 @@ void vh_put_text_multiline(int font_id, const char *str, SDL_Surface *dest,
         lastfit = 1;
 
         startpos = startpos + endpos;
-        str_copy = strdup(str + startpos);
+        str_copy = vh_xstrdup(str + startpos);
         endpos = strlen(str_copy) - 1;
 
         txtlen = vh_text_length(font_id, str_copy);

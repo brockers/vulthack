@@ -16,9 +16,7 @@
 /*******************************************************************/
 
 
-vh_event_sound ** vh_event_sounds;
-int vh_n_event_sounds;
-int vh_n_background_songs;
+/* the table of event sounds is in vh_optparse.c */
 int vh_sound_inited = 0;
 
 
@@ -33,9 +31,9 @@ static MIX_Audio *vh_current_music = NULL;
 
 /*******************************************************************/
 
-static void vh_play_song(char * midifilename);
+static void vh_play_song(const char * midifilename);
 
-static void vh_play_sound(char * wavefilename);
+static void vh_play_sound(const char * wavefilename);
 static int vh_is_music_playing(void);
 
 /*******************************************************************/
@@ -73,7 +71,7 @@ void vh_init_sound(void)
     vh_music_track = MIX_CreateTrack(vh_mixer);
 
     /* Create the sound cache */
-    vh_cached_sounds = malloc(V_MAX_CACHED_SOUNDS*sizeof(vh_cached_sound));
+    vh_cached_sounds = vh_xcalloc(V_MAX_CACHED_SOUNDS, sizeof(vh_cached_sound));
     for (i = 0; i < V_MAX_CACHED_SOUNDS; i++)
     {
         vh_cached_sounds[i].chunk = NULL;
@@ -88,34 +86,29 @@ void vh_init_sound(void)
 /* tries to play a sound matching the given str */
 void vh_play_event_sound(const char * str)
 {
-    int i;
+    /* which sound that is, is decided in vh_optparse.c */
+    const vh_event_sound *sound = vh_event_sound_find(str);
 
-    /* search the configured sounds for one that matches str */
-    for (i = 0; i < vh_n_event_sounds; i++)
+    if (!sound)
+        return;
+
+    switch (sound->soundtype)
     {
-        if (strstr(str, (vh_event_sounds[i])->searchpattern))
-        {
-            switch ((vh_event_sounds[i])->soundtype)
-            {
-                case V_EVENT_SOUND_TYPE_SND:
-                    vh_play_sound((vh_event_sounds[i])->filename);
-                    break;
+        case V_EVENT_SOUND_TYPE_SND:
+            vh_play_sound(sound->filename);
+            break;
 
-                case V_EVENT_SOUND_TYPE_MUS:
-                    vh_play_song((vh_event_sounds[i])->filename);
-                    break;
+        case V_EVENT_SOUND_TYPE_MUS:
+            vh_play_song(sound->filename);
+            break;
 
-                case V_EVENT_SOUND_TYPE_CD_AUDIO:
-                    /* music from a CD: no longer supported */
-                    break;
+        case V_EVENT_SOUND_TYPE_CD_AUDIO:
+            /* music from a CD: no longer supported */
+            break;
 
-                case V_EVENT_SOUND_TYPE_RANDOM_SONG:
-                    vh_play_ambient_sound(1);
-                    break;
-            }
-
-            i = vh_n_event_sounds;
-        }
+        case V_EVENT_SOUND_TYPE_RANDOM_SONG:
+            vh_play_ambient_sound(1);
+            break;
     }
 }
 
@@ -131,14 +124,18 @@ void vh_play_ambient_sound(int force_play)
     if (force_play)
         vh_stop_music();
 
+    /* a sound configuration need not have any */
+    if (vh_n_background_songs <= 0)
+        return;
+
     k = (rand() >> 4) % vh_n_background_songs;
 
-    sprintf(tempbuffer, "nhfe_music_background%03d", k);
+    vh_background_song_name(tempbuffer, sizeof(tempbuffer), k);
     vh_play_event_sound(tempbuffer);
 }
 
 
-static void vh_play_song(char * midifilename)
+static void vh_play_song(const char * midifilename)
 {
     if (!vh_opts.play_music || !vh_music_track)
         return;
@@ -159,7 +156,7 @@ static void vh_play_song(char * midifilename)
 
 
 
-static void vh_play_sound(char * wavefilename)
+static void vh_play_sound(const char * wavefilename)
 {
     int i;
     int sound_exists;
@@ -188,8 +185,7 @@ static void vh_play_sound(char * wavefilename)
         if (vh_cached_sounds[i].chunk)
             MIX_DestroyAudio(vh_cached_sounds[i].chunk);
 
-        vh_cached_sounds[i].filename = malloc(strlen(wavefilename)+1);
-        strcpy(vh_cached_sounds[i].filename, wavefilename);
+        vh_cached_sounds[i].filename = vh_xstrdup(wavefilename);
 
         vh_cached_sounds[i].chunk = MIX_LoadAudio(vh_mixer, wavefilename, true);
         chunk = vh_cached_sounds[i].chunk;

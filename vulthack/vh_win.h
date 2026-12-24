@@ -7,6 +7,7 @@
 #include "vh_types.h"
 #include "vh_wintree.h"
 #include "vh_layout.h"
+#include "vh_util.h"
 
 
 /* 
@@ -45,8 +46,6 @@
  */
 #define V_CONFIG_DIRECTORY   "config"
 #define V_GRAPHICS_DIRECTORY "graphics"
-#define V_SOUND_DIRECTORY    "sound"
-#define V_MUSIC_DIRECTORY    "music"
 #define V_MANUAL_DIRECTORY   "manual"
 #define V_FONTS_DIRECTORY    "fonts"
 
@@ -91,6 +90,9 @@
 /* Indices into warning colors */
 /* size of the "(type any key)" / "Count: n" caption of a query window */
 #define V_ANYKEY_CAPTION_SIZE 32
+
+/* how much text an input field holds, with its end */
+#define V_INPUT_SIZE 256
 
 enum vh_warn_type {
     V_WARN_NONE = 0,
@@ -163,14 +165,10 @@ extern void vh_init_wintype(struct window * win, int wintype);
 
 /* high-level window functions */
 extern void vh_messagebox(const char * message);
-extern int vh_get_input(int x, int y, const char *ques, char *input);
+extern int vh_get_input(int x, int y, const char *ques, char *input, size_t size);
 
 /* message window buffer */
 extern void vh_messages_add(const char * str);
-extern char * vh_messages_get(int offset, int * age);
-extern void vh_messages_setshown(int first);
-extern int vh_messages_getshown(void);
-extern void vh_messages_destroy(void);
 extern void vh_messages_view(void);
 
 /* window "builders" */

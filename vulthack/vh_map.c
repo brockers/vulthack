@@ -526,14 +526,19 @@ int vh_draw_map(struct window * win)
 {
     int map_x, map_y;
     int i, j;
+    char level_name[BUFSZ];
     struct window * txt = win->first_child;
 
     /* Draw parchment */
     vh_put_img(win->abs_x, win->abs_y, win->image);
 
     /* Draw the level name */
-    if (!describe_level(txt->caption, 0))
-        sprintf(txt->caption, "%s, level %d ", svd.dungeons[u.uz.dnum].dname, depth(&u.uz));
+    /* the core writes into a buffer of its own size */
+    if (describe_level(level_name, 0))
+        vh_strlcpy(txt->caption, level_name, V_MAP_TITLE_SIZE);
+    else
+        snprintf(txt->caption, V_MAP_TITLE_SIZE, "%s, level %d ",
+                 svd.dungeons[u.uz.dnum].dname, depth(&u.uz));
     txt->x = (win->w - vh_text_length(V_FONT_HEADLINE, txt->caption)) / 2;
     txt->abs_x = win->abs_x + txt->x;
     txt->abs_y = win->abs_y + txt->y;
@@ -1077,7 +1082,7 @@ char * vh_map_square_description(point target, int include_seen)
 {
     struct permonst *pm;
     char   *out_str, look_buf[BUFSZ];
-    char   temp_buf[BUFSZ], coybuf[QBUFSZ];  
+    char   temp_buf[BUFSZ + 16], coybuf[QBUFSZ];
     char   monbuf[BUFSZ];
     struct monst *mtmp = (struct monst *) 0;
     const char *firstmatch;
@@ -1090,8 +1095,7 @@ char * vh_map_square_description(point target, int include_seen)
     /* All of monsters, objects, traps and furniture get descriptions */
     if ((vh_map.mon[target.y][target.x] != V_TILE_NONE))
     {
-        out_str = malloc(BUFSZ);
-        out_str[0] = '\0';
+        out_str = vh_xcalloc(BUFSZ, 1);
 
         look_buf[0] = '\0';
         monbuf[0] = '\0';
@@ -1100,22 +1104,21 @@ char * vh_map_square_description(point target, int include_seen)
         if (*firstmatch)
         {
             mtmp = m_at(target.x, target.y);
-            Sprintf(temp_buf, "%s", (pm == &mons[PM_COYOTE]) ? coyotename(mtmp,coybuf) : firstmatch);
-            strncat(out_str, temp_buf, BUFSZ-strlen(out_str)-1);
+            vh_strlcat(out_str, (pm == &mons[PM_COYOTE]) ? coyotename(mtmp,coybuf) : firstmatch, BUFSZ);
         }
         if (include_seen)
         {
             if (monbuf[0])
             {
-                sprintf(temp_buf, " [seen: %s]", monbuf);
-                strncat(out_str, temp_buf, BUFSZ-strlen(out_str)-1);
+                snprintf(temp_buf, sizeof(temp_buf), " [seen: %s]", monbuf);
+                vh_strlcat(out_str, temp_buf, BUFSZ);
             }
         }
         return out_str;
     }
     else if (vh_map.obj[target.y][target.x] != V_TILE_NONE)
     {
-        out_str = malloc(BUFSZ);
+        out_str = vh_xmalloc(BUFSZ);
         look_buf[0] = '\0';
         monbuf[0] = '\0';
         lookat(target.x, target.y, look_buf, monbuf);
@@ -1131,14 +1134,14 @@ char * vh_map_square_description(point target, int include_seen)
         if (n_objs > 1)
             snprintf(out_str, BUFSZ, "%s (+%d other object%s)", look_buf, n_objs - 1, (n_objs > 2) ? "s" : "");
         else
-            strncpy(out_str, look_buf, BUFSZ);
+            vh_strlcpy(out_str, look_buf, BUFSZ);
 
         return out_str;
     }
     else if ((vh_map.trap[target.y][target.x] != V_TILE_NONE) ||
              (vh_map.furniture[target.y][target.x] != V_TILE_NONE))
     {
-        out_str = malloc(BUFSZ);
+        out_str = vh_xcalloc(BUFSZ, 1);
         lookat(target.x, target.y, out_str, monbuf);
 
         return out_str;
@@ -1915,7 +1918,7 @@ static char vh_mappos_to_dirkey(point mappos)
 static void vh_build_tilemap(void)
 {
     int i;
-    vh_tilemap_engulf = malloc(NUMMONS*sizeof(int));
+    vh_tilemap_engulf = vh_xmalloc(NUMMONS * sizeof(int));
 
     /* build engulf tile array */
     for (i = 0; i < NUMMONS; i++)

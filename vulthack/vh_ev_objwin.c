@@ -180,7 +180,7 @@ int vh_eventh_objwin(struct window* handler, struct window* target,
                               void* result, vh_input* event)
 {
     struct window * winelem;
-    char * str_to_find;
+    char str_to_find[V_INPUT_SIZE];
     int key, cmd;
 
     switch (event->type)
@@ -334,9 +334,9 @@ int vh_eventh_objwin(struct window* handler, struct window* target,
                     return V_EVENT_HANDLED_REDRAW;
 
                 case VH_MENU_SEARCH:
-                    str_to_find = malloc(512);
                     str_to_find[0] = '\0';
-                    if (vh_get_input(-1, -1, "What are you looking for?", str_to_find) != -1)
+                    if (vh_get_input(-1, -1, "What are you looking for?", str_to_find,
+                                     sizeof(str_to_find)) != -1)
                     {
                         winelem = vh_find_caption(handler, str_to_find, 0);
                         if (winelem)
@@ -345,7 +345,6 @@ int vh_eventh_objwin(struct window* handler, struct window* target,
                         /* what was found, if anything, takes a count now */
                         vh_objwin_set_toggled(handler, winelem);
                     }
-                    free(str_to_find);
                     return V_EVENT_HANDLED_REDRAW;
 
                 /* the key of an item */

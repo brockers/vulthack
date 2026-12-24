@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "vh_wintree.h"
+#include "vh_util.h"
 
 #define V_WINTABLE_STEP 16
 
@@ -40,15 +41,8 @@ struct window * vh_wintree_create_root(void)
     if (vh_windows)
         return NULL;
 
-    vh_windows = calloc(V_WINTABLE_STEP, sizeof(struct window*));
-    root = calloc(1, sizeof(struct window));
-    if (!vh_windows || !root)
-    {
-        free(vh_windows);
-        free(root);
-        vh_windows = NULL;
-        return NULL;
-    }
+    vh_windows = vh_xcalloc(V_WINTABLE_STEP, sizeof(struct window*));
+    root = vh_xcalloc(1, sizeof(struct window));
 
     windowcount_max = V_WINTABLE_STEP;
     windowcount_cur = 1;
@@ -74,10 +68,8 @@ struct window * vh_wintree_add(struct window * parent)
     /* if necessary make space in the table */
     if (windowcount_cur == windowcount_max)
     {
-        newtable = realloc(vh_windows,
-                        (windowcount_max + V_WINTABLE_STEP) * sizeof(struct window*));
-        if (!newtable)
-            return NULL;
+        newtable = vh_xrealloc(vh_windows, windowcount_max + V_WINTABLE_STEP,
+                               sizeof(struct window*));
 
         vh_windows = newtable;
         memset(&vh_windows[windowcount_max], 0, V_WINTABLE_STEP * sizeof(struct window*));
@@ -98,9 +90,7 @@ struct window * vh_wintree_add(struct window * parent)
     if (winid == windowcount_max)
         return NULL;
 
-    newwin = calloc(1, sizeof(struct window));
-    if (!newwin)
-        return NULL;
+    newwin = vh_xcalloc(1, sizeof(struct window));
 
     vh_windows[winid] = newwin;
     windowcount_cur++;
@@ -263,9 +253,7 @@ void vh_eventstack_add(int num, int x, int y, int rtype)
 {
     if (!vh_eventstack)
     {
-        vh_eventstack = malloc(V_EVENTSTACK_SIZE * sizeof(vh_event));
-        if (!vh_eventstack)
-            return;
+        vh_eventstack = vh_xcalloc(V_EVENTSTACK_SIZE, sizeof(vh_event));
         vh_eventstack_top = -1;
     }
 

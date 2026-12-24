@@ -26,14 +26,14 @@ neither SDL nor the game:
 
 | File | What it holds |
 |---|---|
-| `vh_optparse.c` | option defaults, reading `vulthack.conf` and `vulthack_sounds.conf`, range checks |
+| `vh_optparse.c` | option defaults, reading and writing `vulthack.conf`, range checks, the lines of the interface options menu and the values typed for them, the table of sounds from `vulthack_sounds.conf` and which sound goes with a message |
 | `vh_wintree.c` | window ids, the window tree, the window under a point, the event stack |
-| `vh_util.c` | map square to pixel and back, rectangle overlap, menu letters and columns, keys, the mouse wheel |
+| `vh_util.c` | map square to pixel and back, rectangle overlap, menu letters and columns, keys and their rotation for the tilted map, the mouse wheel, the message history, the allocator that ends the game when memory runs out, bounded string copies, joining a path |
 | `vh_evlogic.c` | what a key or a click means to the main screen, the dialogs, the menus and the lists of items |
 | `vh_maplogic.c` | the tile of each layer of a map square, the part of the screen a changed square touches, floor and wall styles, floor edges, the tiles to draw on a square and their order |
 | `vh_layout.c` | where the entries, columns, buttons and scrollbar of a menu or a dialog go, the size of a context menu |
 
-That is about 4,100 of the interface's 15,700 lines.  The two steps below
+That is about 4,700 of the interface's 16,700 lines.  The two steps below
 would bring the logic that matters most under test.
 
 ### Step 2: separate deciding from drawing in the map code
@@ -140,37 +140,39 @@ game linked in.
 
 ### Unbounded string calls and unchecked allocations
 
-About 60 calls of `sprintf`, `strcpy` and `strcat` write into buffers
-without saying how large they are, and of about 95 calls of `malloc` and
-`realloc` one checks for NULL.  The overflow in the sound configuration
-(fixed in December 2026) was of this kind.
+Done in December 2026.  No `sprintf`, `strcpy` or `strcat` is left in the
+interface: each write says how large its buffer is (`snprintf`,
+`vh_strlcpy`, `vh_strlcat`), and `vh_get_input` takes the size of the
+buffer it fills.  Memory comes from `vh_xmalloc`, `vh_xcalloc`,
+`vh_xrealloc` and `vh_xstrdup` in `vh_util.c`, which end the game with a
+line in the log when there is none (`vh_oom`, through
+`vh_set_nomem_handler`) and check `count * size` for overflow.
 
-- Replace `sprintf` with `snprintf`, and `strcpy`/`strcat` with copies
-  that know the size of the destination, one file at a time.  Start with
-  what handles text the player controls: `vh_opt.c` (19 calls: option
-  values, macros, the interface options menu) and `vh_win.c` (22: menu
-  and status texts that come from the game, which include names the
-  player gave to things).  Then `vh_main.c` and `vh_gen.c` (5 each: file
-  names built from `$HOME` and the like), and the rest (11 in six files).
-- `vh_get_input` writes into a buffer of the caller's whose size it is
-  not told; the text field keeps to 256, and callers pass 256 or 512.
-  Give it a size argument.
-- Have one allocator that ends the game with a message when there is no
-  memory (`vh_oom` is there for it and has one caller), and use it in
-  place of the bare `malloc` calls.
+- Seven allocations still use `malloc` and friends directly, on purpose:
+  each checks for NULL and has something to fall back on (the list of
+  screen areas to redraw, the columns of a menu, the map's layers, the
+  alpha kept during a blit, the rows of a PNG).
+- Left alone: the search in a menu ("What are you looking for?") still
+  searches for what was typed when the question is cancelled with
+  Escape.
 
 ### Smaller things left over from step 1
 
-- `vh_read_sound_config` in `vh_opt.c` still fills the table that
-  `vh_sound.c` owns; taking a line apart is in `vh_optparse.c` now and
-  tested.
-- `vh_write_userconfig` could be tested by writing a file and reading
-  it back, once it takes the directory as an argument.
-- The message-history ring in `vh_win.c` (`vh_messages_add`,
-  `vh_messages_get`) is pure but reads the game's turn counter;
-  passing the turn in would free it.
-- `vh_translate_key` and `vh_make_filename` are small pure
-  functions in files that otherwise need SDL or the game.
+Done in December 2026: the table of sounds and the choice of a sound for
+a message (`vh_event_sound_add`, `vh_event_sound_find`,
+`vh_read_sound_config`), writing the options (`vh_write_main_config`),
+the message history (`vh_messages_put` and the rest), the rotation of
+movement keys (`vh_rotate_key`, `vh_keypad_to_letter`) and the name of a
+data file (`vh_join_path`) are in SDL-free files and tested.  The lines of
+the interface options menu and the checks on what is typed for them went
+the same way (`vh_iface_opt_label`, `vh_iface_opt_set_text`).
+
+- `vh_iface_opts` in `vh_opt.c` still mixes switching an option with
+  what follows from it (starting sound, redrawing the map); the switching
+  could be a function of its own.
+- Saving a screenshot writes into the game's own directory, which a
+  player cannot write to in an installed game; it now says so instead of
+  crashing, but it should write somewhere the player owns.
 
 ### The scripted run (`make smoke`)
 

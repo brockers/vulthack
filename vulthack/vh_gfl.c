@@ -157,16 +157,16 @@ name:    [in] filename of the image
 SDL_Surface *vh_load_graphic(const char *subdir, const char *name)
 {
     SDL_Surface *image;
-    char namebuf[128];
-    int fsize;
+    size_t namesize = strlen(name) + sizeof(".png");
+    char * namebuf = vh_xmalloc(namesize);
+    long fsize;
     char * filename;
     FILE * fp;
     char * srcbuf;
 
-    strcat(strcpy(namebuf, name), ".png");
+    snprintf(namebuf, namesize, "%s.png", name);
     filename = vh_make_filename(V_GRAPHICS_DIRECTORY, subdir, namebuf);
-    if (filename == NULL)
-        OOM(1);
+    free(namebuf);
 
     fp = fopen(filename, "rb");
     free(filename);
@@ -178,11 +178,20 @@ SDL_Surface *vh_load_graphic(const char *subdir, const char *name)
     fsize = ftell(fp);
     rewind(fp);
 
-    srcbuf = malloc(fsize);
-    if (!srcbuf)
-        return 0;
+    /* an empty file, or one whose size cannot be had, is no picture */
+    if (fsize <= 0)
+    {
+        fclose(fp);
+        return NULL;
+    }
 
-    fread(srcbuf, fsize, 1, fp);
+    srcbuf = vh_xmalloc(fsize);
+    if (fread(srcbuf, fsize, 1, fp) != 1)
+    {
+        free(srcbuf);
+        fclose(fp);
+        return NULL;
+    }
     fclose(fp);
 
     image = vh_load_surface(srcbuf, fsize);
@@ -197,14 +206,15 @@ SDL_Surface *vh_load_graphic(const char *subdir, const char *name)
 /*--------------------------------------------
 Save the contents of the surface to a png file
 --------------------------------------------*/
-void vh_save_png(SDL_Surface * surface, char* filename, int with_alpha)
+int vh_save_png(SDL_Surface * surface, char* filename, int with_alpha)
 {
     png_structp png_ptr;
     png_infop info_ptr;
     FILE * fp;
+    int saved = 0;
     unsigned int i, j, *in_pixels = surface->pixels;
-    unsigned char *output = malloc(surface->w * surface->h * (with_alpha ? 4 : 3) );
-    png_byte ** image = malloc(surface->h * sizeof(png_byte*));
+    unsigned char *output = vh_xcalloc((size_t) surface->w * surface->h, with_alpha ? 4 : 3);
+    png_byte ** image = vh_xcalloc(surface->h, sizeof(png_byte*));
 
     /* strip out alpha bytes if neccessary and reorder the image bytes to RGB */
     for (j = 0; j < surface->h; j++)
@@ -238,11 +248,17 @@ void vh_save_png(SDL_Surface * surface, char* filename, int with_alpha)
     png_set_rows(png_ptr, info_ptr, image);
     png_write_png(png_ptr, info_ptr, 0, NULL);
     png_destroy_write_struct(&png_ptr, &info_ptr);
+    saved = 1;
 
 cleanup: /* <- */
-    fclose(fp);
+    /* the file may not have been opened: the directory is not ours to
+     * write to, say */
+    if (fp && fclose(fp) != 0)
+        saved = 0;
     free(image[0]);
     free(image);
+
+    return saved;
 }
 
 
@@ -254,25 +270,25 @@ void vh_save_screenshot(void)
 {
     char *filename;
     int i;
-    char *msg;
+    char msg[256];
     char namebuf[20];
 
     for (i = 0; i < 1000; i++)
     {
-        sprintf(namebuf, "scree%03d.png", i);
+        snprintf(namebuf, sizeof(namebuf), "scree%03d.png", i);
         filename = vh_make_filename(NULL, NULL, namebuf);
         if (access(filename, R_OK) != 0)
         {
-            vh_save_png(vh_screen,filename,0);
-            msg = malloc(256);
-            snprintf(msg, 256, "Screenshot saved as %s.", namebuf);
+            if (vh_save_png(vh_screen, filename, 0))
+                snprintf(msg, sizeof(msg), "Screenshot saved as %s.", namebuf);
+            else
+                snprintf(msg, sizeof(msg), "Could not save a screenshot as %s.", filename);
 
             if (vh_windows_inited)
                 vh_messagebox(msg);
             else
                 vh_messages_add(msg);
 
-            free(msg);
             free(filename);
             return;
         }

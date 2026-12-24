@@ -13,6 +13,7 @@
 
 #include "vh_types.h"
 #include "vh_tile.h"
+#include "vh_util.h"
 #include "vh_gra.h"
 #include "vh_gfl.h"
 #include "vh_map.h"
@@ -179,7 +180,7 @@ vh_tile * vh_load_tile(int tile_id)
     vh_tile * newtile;
     char * data;
     FILE *fp;
-    int fsize;
+    long fsize;
 
     /* if data_len is 0 the tile doesn't have a graphic */
     if (!vh_gametiles[tile_id].filename)
@@ -194,16 +195,23 @@ vh_tile * vh_load_tile(int tile_id)
     fsize = ftell(fp);
     rewind(fp);
 
-    /* load the tile */
-    data = malloc(fsize);
-    fread(data, fsize, 1, fp);
-
-    newtile = malloc(sizeof(vh_tile));
-    if (!newtile)
+    /* an empty file, or one whose size cannot be had, is no picture */
+    if (fsize <= 0)
     {
-        free(data);
+        fclose(fp);
         return NULL;
     }
+
+    /* load the tile */
+    data = vh_xmalloc(fsize);
+    if (fread(data, fsize, 1, fp) != 1)
+    {
+        free(data);
+        fclose(fp);
+        return NULL;
+    }
+
+    newtile = vh_xmalloc(sizeof(vh_tile));
 
     newtile->graphic = vh_load_surface(data, fsize);
     newtile->xmod = vh_gametiles[tile_id].hs_x;
@@ -223,7 +231,7 @@ vh_tile * vh_load_tile(int tile_id)
 static inline vh_tile * vh_shade_tile(vh_tile *orig, int shadelevel)
 {
     SDL_Surface * blend = (shadelevel == 1) ? vh_ftshade1 : vh_ftshade2;
-    vh_tile *tile = malloc(sizeof(vh_tile));
+    vh_tile *tile = vh_xmalloc(sizeof(vh_tile));
 
     tile->xmod = orig->xmod;
     tile->ymod = orig->ymod;
@@ -305,8 +313,7 @@ int vh_load_gametiles(void)
 
     /* initialize the two tile arrays. must happen after reading the config file,
      * as GAMETILECOUNT and TILEARRAYLEN are not know before */
-    vh_tilecache = malloc(TILEARRAYLEN * sizeof(vh_tilecache_entry));
-    memset(vh_tilecache, 0, TILEARRAYLEN * sizeof(vh_tilecache_entry));
+    vh_tilecache = vh_xcalloc(TILEARRAYLEN, sizeof(vh_tilecache_entry));
 
 
     /* create the surfaces used to shade floor tiles */
@@ -354,9 +361,7 @@ static vh_tile *vh_make_alpha_player_tile(int monnum, double op_scale)
         lastscale = op_scale;
 
         montile = vh_get_tile(MONSTER_TO_VTILE(monnum));
-        tile = malloc(sizeof(*tile));
-        if (tile == NULL)
-            return montile;
+        tile = vh_xmalloc(sizeof(*tile));
 
         /* set tile->graphic to be an exact copy of montile->graphic */
         tile->graphic = vh_get_img_src(0, 0, montile->graphic->w-1,

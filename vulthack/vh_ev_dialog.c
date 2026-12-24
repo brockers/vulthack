@@ -217,8 +217,8 @@ int vh_eventh_input(struct window* handler, struct window* target,
     /* other than that we only care about keyboard events */
     else if (event->type == VH_KEYDOWN)
     {
-        /* the text has a buffer of 256 bytes, and must fit in the field */
-        switch (vh_input_key(field->caption, 256, &event->key.keysym,
+        /* the text has a buffer of that size, and must fit in the field */
+        switch (vh_input_key(field->caption, V_INPUT_SIZE, &event->key.keysym,
                              vh_text_length(V_FONT_MENU, field->caption) < field->w - 10))
         {
             case VH_INPUT_DONE:

@@ -359,6 +359,9 @@ static void vgame_start_interface(void)
     vh_opts.play_music = 0;
     vh_opts.play_effects = 0;
 
+    /* as vh_init_graphics does; it needs no display */
+    vh_px_format = SDL_GetPixelFormatDetails(SDL_PIXELFORMAT_ARGB8888);
+
     vh_screen = vh_new_surface(VGAME_SCREEN_W, VGAME_SCREEN_H, 0);
     if (!vh_screen)
         vgame_die("no memory for the screen");

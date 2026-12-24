@@ -29,6 +29,9 @@ TESTS = optparse wintree util evlogic maplogic layout
 PROGRAMS = $(addprefix $(BUILD)/test_,$(TESTS))
 
 # the other files under test that one of them needs
+EXTRA_optparse = $(SRCDIR)/vh_util.c
+EXTRA_wintree = $(SRCDIR)/vh_util.c
+EXTRA_maplogic = $(SRCDIR)/vh_util.c
 EXTRA_evlogic = $(SRCDIR)/vh_wintree.c $(SRCDIR)/vh_util.c
 EXTRA_layout = $(SRCDIR)/vh_wintree.c $(SRCDIR)/vh_util.c
 

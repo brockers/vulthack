@@ -88,6 +88,9 @@ extern void vh_map_reset(void);
 extern const vh_mapview *vh_map_layers(void);
 /* the tile that stands for a dungeon symbol (S_room, S_fountain, ...) */
 extern int vh_cmap_to_tile(int cmap);
+
+/* how much text the title of the parchment map holds, with its end */
+#define V_MAP_TITLE_SIZE 128
 extern void vh_print_glyph(winid, coordxy, coordxy, const glyph_info *, const glyph_info *);
 extern int vh_object_to_tile(int mon_id, int x, int y, struct obj *in_obj);
 extern int vh_obfuscate_object(int obj_id);

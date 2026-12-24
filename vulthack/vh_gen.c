@@ -21,6 +21,7 @@
 
 #include "vh_sdl.h"
 #include "vh_gen.h"
+#include "vh_util.h"
 #include "vh_opt.h"
 #include "vh_version.h"
 
@@ -28,9 +29,6 @@
 #ifndef V_LOG_FILENAME
 #define V_LOG_FILENAME "vulthack_log.txt"
 #endif
-
-
-extern void append_slash(char *);
 
 #ifdef V_LOG_FILENAME
 /* Open the log for appending.  The game may be installed to run with a group
@@ -110,34 +108,10 @@ char *vh_basename(const char *filename)
 
 
 
-/* appends the name of a data file to it's subdir name to get a name relative to the executable */
+/* the name of a data file in a directory of the game's; the caller frees it */
 char *vh_make_filename(const char *subdir1, const char *subdir2, const char *name)
 {
-    char *filename;
-
-    filename = malloc(strlen(vh_game_path) + 1 +
-        (subdir1 ? strlen(subdir1) + 2 : 0) +
-        (subdir2 ? strlen(subdir2) + 2 : 0) +
-        strlen(name) + 1);
-    if (filename == NULL)
-        OOM(1);
-
-    strcpy(filename, vh_game_path);
-    append_slash(filename);
-    if (subdir1)
-    {
-        strcat(filename, subdir1);
-        append_slash(filename);
-    }
-
-    if (subdir2)
-    {
-        strcat(filename, subdir2);
-        append_slash(filename);
-    }
-    strcat(filename, name);
-
-    return filename;
+    return vh_join_path(vh_game_path, subdir1, subdir2, name);
 }
 
 
@@ -155,7 +129,9 @@ int vh_chdir_to_datadir(char * argv0)
 #if defined(__APPLE__)
     if (_NSGetExecutablePath(fullname, &len) == 0) {
 #elif defined(LINUX)
-    if ((len = readlink("/proc/self/exe", fullname, 1024)) > 0) {
+    if ((len = readlink("/proc/self/exe", fullname, sizeof(fullname) - 1)) > 0) {
+        /* readlink does not end what it writes */
+        fullname[len] = '\0';
 #else
     if (0) {
 #endif
@@ -169,7 +145,7 @@ int vh_chdir_to_datadir(char * argv0)
     /* if that failed, try if argv[0] contains a path we might be able to use */
     if (!dir_found)
     {
-        strncpy(fullname, argv0, 1024);
+        vh_strlcpy(fullname, argv0, sizeof(fullname));
         dir_name = dirname(fullname);
         snprintf(testfile, 1024, "%s/%s", dir_name, "graphics/gametiles.bin");
 
@@ -186,8 +162,8 @@ int vh_chdir_to_datadir(char * argv0)
 #if defined(VAR_PLAYGROUND)
     len = strlen(VAR_PLAYGROUND);
 
-    fqn_prefix[SCOREPREFIX] = malloc(len+2);
-    strcpy(fqn_prefix[SCOREPREFIX], VAR_PLAYGROUND);
+    fqn_prefix[SCOREPREFIX] = vh_xmalloc(len + 2);
+    vh_strlcpy(fqn_prefix[SCOREPREFIX], VAR_PLAYGROUND, len + 2);
     if (fqn_prefix[SCOREPREFIX][len-1] != '/') {
         fqn_prefix[SCOREPREFIX][len] = '/';
         fqn_prefix[SCOREPREFIX][len+1] = '\0';
@@ -210,9 +186,10 @@ int vh_chdir_to_datadir(char * argv0)
 void vh_init_gamepath(void)
 {
   /* Get starting directory, and save it for reference */
-	char hackdir[1024];
-	getcwd(hackdir, sizeof(hackdir));
-	strncpy(vh_game_path, hackdir, 1024);
+    /* a directory whose name is longer than that cannot be told apart from
+     * a part of it: use names from where the game runs */
+    if (!getcwd(vh_game_path, sizeof(vh_game_path)))
+        vh_game_path[0] = '\0';
 }
 
 
@@ -291,56 +268,30 @@ void vh_oom(int do_exit, const char *file, int line)
 
 
 
-/* Rotate numpad keys for movement */
+/* what to do when there is no memory left */
+static void vh_nomem_exit(const char *file, int line)
+{
+    vh_oom(1, file, line);
+}
+
+
+void vh_init_nomem(void)
+{
+    vh_set_nomem_handler(vh_nomem_exit);
+}
+
+
+/* turn a movement key for the tilted map (vh_rotate_key in vh_util.c) */
 int vh_translate_key(int cmd_key)
 {
-    const char num_translation_table[9] = {'2', '3', '6', '1', '5', '9', '4', '7', '8'};
-    const char hjkl_translation_table[9] = {'j', 'n', 'l', 'b', '.', 'u', 'h', 'y', 'k'};
-    const char * hjkl_untranslated = "bjnh.lyku\0";
-
     static int vh_last_translated_key = 0;
 
-    int is_upper, charpos = 0;
-
-    /* Count keys aren't translated */
-    if (vh_last_translated_key == 'n' && isdigit(cmd_key))
-        return cmd_key;
-
-    vh_last_translated_key = cmd_key;
-
-    if (vh_opts.no_key_translation || cmd_key == '.')
-        return cmd_key;
-
-    if (iflags.num_pad) {
-        if (isdigit(cmd_key))
-            return num_translation_table[cmd_key -'0' - 1];
-    }
-    else
-    {
-        /* note: the bit-twiddling converts between upper and lower case chars */
-        is_upper = !(cmd_key & (1 << 5));
-
-        /* can't use strchr here: it's function depends on the locale and it thinks ',' is '.' */
-        while (hjkl_untranslated[charpos] != (cmd_key | (1 << 5)) && hjkl_untranslated[charpos])
-            charpos++;
-
-        if (hjkl_untranslated[charpos])
-            return hjkl_translation_table[charpos] & ~(is_upper << 5);
-    }
-
-    return cmd_key;
+    return vh_rotate_key(cmd_key, iflags.num_pad, vh_opts.no_key_translation,
+                         &vh_last_translated_key);
 }
 
 
 int vh_numpad_to_hjkl(int cmd_key, int shift)
 {
-    const char translation_table[9] = {'B', 'J', 'N', 'H', '.', 'L', 'Y', 'K', 'U'};
-
-    if (!isdigit(cmd_key) || (iflags.num_pad && cmd_key != '.'))
-        return cmd_key;
-
-    /* look up the letter in the translation table, then set bit 6 if shift is true
-     * note that bit 6 is the difference between an upper cas and a lower case char */
-    return translation_table[cmd_key -'0' - 1] | (!shift << 5);
+    return vh_keypad_to_letter(cmd_key, shift, iflags.num_pad);
 }
-

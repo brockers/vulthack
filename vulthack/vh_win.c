@@ -25,7 +25,6 @@
 
 #define ROOTWIN vh_get_window(0)
 
-#define V_MESSAGEBUF_SIZE 512
 
 
 
@@ -53,9 +52,6 @@ SDL_Surface * vh_statusbar = NULL;
 int vh_whatis_singleshot = 0;
 int vh_mouse_seen = 0; /* the pointer has shown where it is */
 
-static int * vh_messages_ages = NULL;
-static char ** vh_messages_buf = NULL;
-static int vh_messages_cur, vh_messages_top;
 
 
 
@@ -327,7 +323,7 @@ int vh_create_hotspot(int x, int y, int w, int h, int menu_id, struct window * p
     win->abs_x = parent->abs_x + win->x;
     win->abs_y = parent->abs_y + win->y;
     win->menu_id = menu_id;
-    win->caption = strdup(name);
+    win->caption = vh_xstrdup(name);
 
     return win->id;
 }
@@ -340,10 +336,7 @@ struct window * vh_create_button(struct window * parent, const char * caption, i
 
     win = vh_create_window_internal(0, parent, V_WINTYPE_BUTTON);
 
-    if (caption)
-        win->caption = strdup(caption);
-    else
-        win->caption = NULL;
+    win->caption = vh_xstrdup(caption);
 
     win->menu_id = menu_id;
 
@@ -363,7 +356,7 @@ void vh_messagebox(const char * message)
 
     win = vh_create_window_internal(0, NULL, V_WINTYPE_MAIN);
     win->event_handler = vh_eventh_messagebox;
-    win->caption = strdup(message);
+    win->caption = vh_xstrdup(message);
 
     vh_create_button(win, "Continue", 1);
 
@@ -378,14 +371,16 @@ void vh_messagebox(const char * message)
 }
 
 
-int vh_get_input(int force_x, int force_y, const char *ques, char *input)
+/* ask for a line of text.  input holds size bytes; it gets what was typed,
+ * or as much of it as fits. */
+int vh_get_input(int force_x, int force_y, const char *ques, char *input, size_t size)
 {
     struct window * win, *subwin;
     int response;
 
     win = vh_create_window_internal(0, NULL, V_WINTYPE_MAIN);
     win->event_handler = vh_eventh_input;
-    win->caption = strdup(ques);
+    win->caption = vh_xstrdup(ques);
 
     subwin = vh_create_window_internal(0, win, V_WINTYPE_TEXT);
     subwin->is_input = 1;
@@ -393,8 +388,7 @@ int vh_get_input(int force_x, int force_y, const char *ques, char *input)
     subwin->autobg = 1;
     /* duplicate input. DON'T point to input directly, that causes segfaults
      * if the game is quit while an input is open */
-    subwin->caption = malloc(256);
-    subwin->caption[0] = '\0';
+    subwin->caption = vh_xcalloc(V_INPUT_SIZE, 1);
 
     /* calc sizes and positions */
     win->w = vh_text_length(V_FONT_HEADLINE, (char *)ques);
@@ -427,7 +421,7 @@ int vh_get_input(int force_x, int force_y, const char *ques, char *input)
     vh_event_dispatcher(&response, V_RESPOND_INT, win);
 
     /* copy result into input */
-    strncpy(input, subwin->caption, 256);
+    vh_strlcpy(input, subwin->caption, size);
 
     /* clean up */
     vh_destroy_window_internal(win);
@@ -448,7 +442,7 @@ struct window * vh_query_choices(const char * ques, const char *choices, char de
 
     win = vh_create_window_internal(0, NULL, V_WINTYPE_MAIN);
     win->event_handler = vh_eventh_query_choices;
-    win->caption = strdup(ques);
+    win->caption = vh_xstrdup(ques);
 
     nbuttons = strlen(choices);
 
@@ -472,8 +466,8 @@ struct window * vh_query_choices(const char * ques, const char *choices, char de
 
         button = vh_create_window_internal(0, win, V_WINTYPE_BUTTON);
 
-        button->caption = malloc(len+1);
-        strncpy(button->caption, str, len);
+        button->caption = vh_xmalloc(len + 1);
+        memcpy(button->caption, str, len);
         button->caption[len] = '\0';
 
         button->accelerator = str[0];
@@ -499,7 +493,7 @@ struct window * vh_query_direction(const char * ques)
 
     win = vh_create_window_internal(0, NULL, V_WINTYPE_MAIN);
     win->event_handler = vh_eventh_query_direction;
-    win->caption = strdup(ques);
+    win->caption = vh_xstrdup(ques);
 
     subwin = vh_create_window_internal(0, win, V_WINTYPE_CUSTOM);
     subwin->draw = vh_draw_dirarrows;
@@ -533,11 +527,11 @@ struct window * vh_query_anykey(const char * ques)
 
     win = vh_create_window_internal(0, NULL, V_WINTYPE_MAIN);
     win->event_handler = vh_eventh_query_anykey;
-    win->caption = strdup(ques);
+    win->caption = vh_xstrdup(ques);
 
     /* this gets a menu id, because it will store and display the count, if necessary */
     subwin = vh_create_window_internal(0, win, V_WINTYPE_TEXT);
-    subwin->caption = malloc(V_ANYKEY_CAPTION_SIZE);
+    subwin->caption = vh_xmalloc(V_ANYKEY_CAPTION_SIZE);
     snprintf(subwin->caption, V_ANYKEY_CAPTION_SIZE, "(type any key)");
     subwin->menu_id = 1;
     subwin->autobg = 1;
@@ -1592,7 +1586,7 @@ void vh_layout_itemwin(struct window *win)
     int textheight;
 
     if (!win->caption)
-        win->caption = strdup("Inventory");
+        win->caption = vh_xstrdup("Inventory");
 
     int leftoffset = vh_winelem.border_left->w;
     int topoffset = vh_winelem.border_top->h;
@@ -1698,7 +1692,7 @@ void vh_layout_itemwin(struct window *win)
 
                 if (winelem->caption[0] == '[')
                 {
-                    newcaption = strdup(winelem->caption+6);
+                    newcaption = vh_xstrdup(winelem->caption+6);
                     free(winelem->caption);
                     winelem->caption = newcaption;
                 }
@@ -1845,6 +1839,9 @@ int vh_need_recenter(int map_x, int map_y)
 extern const char *hu_stat[];           /* defined in eat.c */
 extern const char * const enc_stat[];   /* defined in botl.c */
 
+/* how much text one field of the status area holds, with its end */
+#define V_STATUS_TOKEN_SIZE 64
+
 void vh_parse_statusline(struct window * statuswin, const char * str)
 {
     int i, j, len, hp, hpmax, nconds;
@@ -1866,8 +1863,7 @@ void vh_parse_statusline(struct window * statuswin, const char * str)
                 tokenarray[i][j]->y = 2 + j*vh_get_lineheight(V_FONT_STATUS);
                 tokenarray[i][j]->w = 100;
                 tokenarray[i][j]->h = vh_get_lineheight(V_FONT_STATUS);
-                tokenarray[i][j]->caption = malloc(64);
-                tokenarray[i][j]->caption[0] = '\0';
+                tokenarray[i][j]->caption = vh_xcalloc(V_STATUS_TOKEN_SIZE, 1);
             }
 
         /* the player is longer than everything else */
@@ -1881,8 +1877,11 @@ void vh_parse_statusline(struct window * statuswin, const char * str)
     ptr = strstr(str, "St:");
     if (ptr)
     {
+        /* the name is the player's to choose: as much of it as fits */
         len = ptr - str;
-        strncpy(tokenarray[0][0]->caption, str, len);
+        if (len > V_STATUS_TOKEN_SIZE - 1)
+            len = V_STATUS_TOKEN_SIZE - 1;
+        memcpy(tokenarray[0][0]->caption, str, len);
         tokenarray[0][0]->caption[len] = '\0';
     }
 
@@ -1891,31 +1890,32 @@ void vh_parse_statusline(struct window * statuswin, const char * str)
     if (ACURR(A_STR) > 18) 
     {
         if (ACURR(A_STR) > STR18(100))
-            sprintf(ptr,"St:%2d", ACURR(A_STR)-100);
+            snprintf(ptr, V_STATUS_TOKEN_SIZE, "St:%2d", ACURR(A_STR)-100);
         else if (ACURR(A_STR) < STR18(100))
-            sprintf(ptr, "St:18/%02d", ACURR(A_STR)-18);
+            snprintf(ptr, V_STATUS_TOKEN_SIZE, "St:18/%02d", ACURR(A_STR)-18);
         else
-            sprintf(ptr,"St:18/**");
+            snprintf(ptr, V_STATUS_TOKEN_SIZE, "St:18/**");
     }
     else
-        sprintf(ptr, "St:%-1d", ACURR(A_STR));
+        snprintf(ptr, V_STATUS_TOKEN_SIZE, "St:%-1d", ACURR(A_STR));
 
     /* the other stats */
-    sprintf(tokenarray[0][2]->caption, "Dx:%-1d", ACURR(A_DEX));
-    sprintf(tokenarray[0][3]->caption, "Co:%-1d", ACURR(A_CON));
-    sprintf(tokenarray[1][1]->caption, "In:%-1d", ACURR(A_INT));
-    sprintf(tokenarray[1][2]->caption, "Wi:%-1d", ACURR(A_WIS));
-    sprintf(tokenarray[1][3]->caption, "Ch:%-1d", ACURR(A_CHA));
+    snprintf(tokenarray[0][2]->caption, V_STATUS_TOKEN_SIZE, "Dx:%-1d", ACURR(A_DEX));
+    snprintf(tokenarray[0][3]->caption, V_STATUS_TOKEN_SIZE, "Co:%-1d", ACURR(A_CON));
+    snprintf(tokenarray[1][1]->caption, V_STATUS_TOKEN_SIZE, "In:%-1d", ACURR(A_INT));
+    snprintf(tokenarray[1][2]->caption, V_STATUS_TOKEN_SIZE, "Wi:%-1d", ACURR(A_WIS));
+    snprintf(tokenarray[1][3]->caption, V_STATUS_TOKEN_SIZE, "Ch:%-1d", ACURR(A_CHA));
 
     /* alignment */
     tokenarray[4][0]->visible = 1;
-    sprintf(tokenarray[4][0]->caption, (u.ualign.type == A_CHAOTIC) ? "Chaotic" :
-            (u.ualign.type == A_NEUTRAL) ? "Neutral" : "Lawful");
+    snprintf(tokenarray[4][0]->caption, V_STATUS_TOKEN_SIZE, "%s",
+             (u.ualign.type == A_CHAOTIC) ? "Chaotic" :
+             (u.ualign.type == A_NEUTRAL) ? "Neutral" : "Lawful");
 
     /* score */
 #ifdef SCORE_ON_BOTL
     if (flags.showscore)
-        sprintf(tokenarray[3][4]->caption, "S:%ld", botl_score());
+        snprintf(tokenarray[3][4]->caption, V_STATUS_TOKEN_SIZE, "S:%ld", botl_score());
     else
         tokenarray[3][4]->caption[0] = '\0';
 #endif
@@ -1923,30 +1923,30 @@ void vh_parse_statusline(struct window * statuswin, const char * str)
     /* money */
     val = money_cnt(gi.invent);
     if (val >= 100000)
-        sprintf(tokenarray[3][2]->caption, "%c:%-2ldk", def_oc_syms[COIN_CLASS].sym, val / 1000);
+        snprintf(tokenarray[3][2]->caption, V_STATUS_TOKEN_SIZE, "%c:%-2ldk", def_oc_syms[COIN_CLASS].sym, val / 1000);
     else
-        sprintf(tokenarray[3][2]->caption, "%c:%-2ld", def_oc_syms[COIN_CLASS].sym, val);
+        snprintf(tokenarray[3][2]->caption, V_STATUS_TOKEN_SIZE, "%c:%-2ld", def_oc_syms[COIN_CLASS].sym, val);
 
     /* Experience */
     if (Upolyd)
-        Sprintf(tokenarray[3][0]->caption, "HD:%d", mons[u.umonnum].mlevel);
+        snprintf(tokenarray[3][0]->caption, V_STATUS_TOKEN_SIZE, "HD:%d", mons[u.umonnum].mlevel);
 #ifdef EXP_ON_BOTL
     else if(flags.showexp)
     {
-        Sprintf(tokenarray[3][0]->caption, "Xp:%u/%-1ld", u.ulevel,u.uexp);
+        snprintf(tokenarray[3][0]->caption, V_STATUS_TOKEN_SIZE, "Xp:%u/%-1ld", u.ulevel,u.uexp);
         /* if the exp gets too long, suppress displaying the alignment */
         if (strlen(tokenarray[3][0]->caption) > 10)
             tokenarray[4][0]->visible = 0;
     }
 #endif
     else
-        Sprintf(tokenarray[3][0]->caption, "Exp:%u", u.ulevel);
+        snprintf(tokenarray[3][0]->caption, V_STATUS_TOKEN_SIZE, "Exp:%u", u.ulevel);
 
 
     /* HP, energy, armor */
     hp = Upolyd ? u.mh : u.uhp;
     hpmax = Upolyd ? u.mhmax : u.uhpmax;
-    sprintf(tokenarray[2][1]->caption, "HP:%d(%d)", hp, hpmax);
+    snprintf(tokenarray[2][1]->caption, V_STATUS_TOKEN_SIZE, "HP:%d(%d)", hp, hpmax);
     if (hp >= ((hpmax * 90) / 100))
         tokenarray[2][1]->pd.textcolor = vh_warn_colors[V_WARN_NONE];
     else if (hp >= ((hpmax * 70) / 100))
@@ -1957,17 +1957,17 @@ void vh_parse_statusline(struct window * statuswin, const char * str)
         tokenarray[2][1]->pd.textcolor = vh_warn_colors[V_WARN_ALERT];
     else
         tokenarray[2][1]->pd.textcolor = vh_warn_colors[V_WARN_CRITICAL];
-    sprintf(tokenarray[2][2]->caption, "Pw:%d(%d)", u.uen, u.uenmax);
-    sprintf(tokenarray[2][3]->caption, "AC:%-2d", u.uac);
+    snprintf(tokenarray[2][2]->caption, V_STATUS_TOKEN_SIZE, "Pw:%d(%d)", u.uen, u.uenmax);
+    snprintf(tokenarray[2][3]->caption, V_STATUS_TOKEN_SIZE, "AC:%-2d", u.uac);
 
     /* time */
     if(flags.time)
-        sprintf(tokenarray[3][3]->caption, "T:%ld", svm.moves);
+        snprintf(tokenarray[3][3]->caption, V_STATUS_TOKEN_SIZE, "T:%ld", svm.moves);
     else
         tokenarray[3][3]->caption[0] = '\0';
 
     /* depth again (numeric) */
-    sprintf(tokenarray[3][1]->caption, "Dlvl:%-2d ", depth(&u.uz));
+    snprintf(tokenarray[3][1]->caption, V_STATUS_TOKEN_SIZE, "Dlvl:%-2d ", depth(&u.uz));
 
     /* conditions (hunger, confusion, etc) */
     nconds = 0;
@@ -2002,7 +2002,7 @@ void vh_parse_statusline(struct window * statuswin, const char * str)
 
 #ifdef SHOW_WEIGHT
     if (flags.showweight && !tokenarray[0][4]->caption[0])
-        sprintf(tokenarray[0][4]->caption, "Wt:%ld/%ld", (long)(inv_weight()+weight_cap()),
+        snprintf(tokenarray[0][4]->caption, V_STATUS_TOKEN_SIZE, "Wt:%ld/%ld", (long)(inv_weight()+weight_cap()),
             (long)weight_cap());
 #endif
 
@@ -2015,7 +2015,7 @@ static void vh_status_add_cond(const char * str, int warnno, int color, struct w
     if (warnno >= 9)
         return;
 
-    strcpy(tarray[pos[warnno].x][pos[warnno].y]->caption, str);
+    vh_strlcpy(tarray[pos[warnno].x][pos[warnno].y]->caption, str, V_STATUS_TOKEN_SIZE);
     tarray[pos[warnno].x][pos[warnno].y]->pd.textcolor = vh_warn_colors[color];
 }
 
@@ -2123,6 +2123,7 @@ int vh_intersects_invalid(struct window * win)
 
 
 
+/* take a message into the history (the ring itself is in vh_util.c) */
 void vh_messages_add(const char * str)
 {
     /* with the debug option on, the log gets a transcript of the game's
@@ -2130,72 +2131,7 @@ void vh_messages_add(const char * str)
     if (vh_opts.debug)
         vh_write_log(V_LOG_NOTE, NULL, 0, "message: %s\n", str);
 
-    if (!vh_messages_buf)
-    {
-        /* init if necessary */
-        vh_messages_buf = malloc(V_MESSAGEBUF_SIZE * sizeof(char*));
-        memset(vh_messages_buf, 0, V_MESSAGEBUF_SIZE * sizeof(char*));
-
-        vh_messages_ages = malloc(V_MESSAGEBUF_SIZE * sizeof(int));
-        vh_messages_top = -1;
-        vh_messages_cur = -1;
-    }
-
-    vh_messages_top = (vh_messages_top + 1) % V_MESSAGEBUF_SIZE;
-    vh_messages_cur = vh_messages_top;
-
-    /* if we just wrapped around, free the old entry */
-    if(vh_messages_buf[vh_messages_top])
-        free(vh_messages_buf[vh_messages_top]);
-
-    vh_messages_buf[vh_messages_top] = strdup(str);
-    vh_messages_ages[vh_messages_top] = svm.moves;
-}
-
-
-void vh_messages_setshown(int first)
-{
-    vh_messages_cur = (vh_messages_top - first + V_MESSAGEBUF_SIZE) % V_MESSAGEBUF_SIZE;
-}
-
-
-int vh_messages_getshown()
-{
-    return (vh_messages_top - vh_messages_cur + V_MESSAGEBUF_SIZE) % V_MESSAGEBUF_SIZE;
-}
-
-
-/* retrieve a message from the message buffer, offset messages before the current one */
-char * vh_messages_get(int offset, int * age)
-{
-    if (!vh_messages_buf || offset >= V_MESSAGEBUF_SIZE)
-        return NULL;
-
-    int msg_id = (vh_messages_cur - offset + V_MESSAGEBUF_SIZE) % V_MESSAGEBUF_SIZE;
-
-    if (vh_messages_buf[msg_id])
-    {
-        *age = vh_messages_ages[msg_id];
-        return vh_messages_buf[msg_id];
-    }
-
-    *age = 0;
-    return NULL;
-}
-
-
-void vh_messages_destroy(void)
-{
-    int i;
-    if (!vh_messages_buf)
-        return;
-
-    for (i = 0; i < V_MESSAGEBUF_SIZE; i++)
-        if (vh_messages_buf[i])
-            free(vh_messages_buf[i]);
-
-    free(vh_messages_buf);
-    free(vh_messages_ages);
+    vh_messages_put(str, svm.moves);
 }
 
 
@@ -2203,24 +2139,7 @@ void vh_messages_destroy(void)
  * can be saved with the game; init starts over, NULL marks the end */
 char * vh_getmsghistory(boolean init)
 {
-    static int remaining = 0;
-    int msg_id;
-
-    if (!vh_messages_buf)
-        return NULL;
-
-    if (init)
-        remaining = V_MESSAGEBUF_SIZE;
-
-    while (remaining > 0)
-    {
-        remaining--;
-        msg_id = (vh_messages_top - remaining + V_MESSAGEBUF_SIZE) % V_MESSAGEBUF_SIZE;
-        if (vh_messages_buf[msg_id])
-            return vh_messages_buf[msg_id];
-    }
-
-    return NULL;
+    return vh_messages_oldest(init);
 }
 
 
@@ -2238,14 +2157,15 @@ void vh_messages_view(void)
 {
     int offset, time, winid;
     char * message;
-    char menuline[256];
+    /* a message can be as long as BUFSZ, and the turn goes before it */
+    char menuline[BUFSZ + 32];
 
     winid = vh_create_nhwindow(NHW_MENU);
 
     offset = - vh_messages_getshown();
     while ( (message = vh_messages_get(offset, &time)) )
     {
-        sprintf(menuline, "T:%d %s", time, message);
+        snprintf(menuline, sizeof(menuline), "T:%d %s", time, message);
         vh_putstr(winid, ATR_NONE, menuline);
         offset++;
     }

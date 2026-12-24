@@ -145,6 +145,9 @@ void vh_init_nhwindows(int *argcp, char **argv)
 {
     unsigned long mask;
 
+    /* from here on, running out of memory ends the game with a message */
+    vh_init_nomem();
+
     /* try to chdir to our datadir */
     vh_chdir_to_datadir(argv[0]);
 
@@ -547,14 +550,11 @@ struct window * vh_add_menu_item(int winid, int glyph, const ANY_P * identifier,
         const char *longtxt = vh_menu_text_long(str);
         size_t len = vh_menu_text_short_len(str);
 
-        elem->caption = malloc(len + 1);
-        if (!elem->caption)
-            OOM(1);
+        elem->caption = vh_xmalloc(len + 1);
         memcpy(elem->caption, str, len);
         elem->caption[len] = '\0';
 
-        if (longtxt)
-            elem->alt_caption = strdup(longtxt);
+        elem->alt_caption = vh_xstrdup(longtxt);
     }
 
     return elem;
@@ -568,6 +568,7 @@ void vh_end_menu(int winid, const char *prompt)
     int new_accel;
     char used_accels[128]; /* 65 should be max # of accels, the other 63 bytes are safety :P */
     char *str;
+    size_t size;
 
     win = vh_get_window(winid);
 
@@ -577,8 +578,8 @@ void vh_end_menu(int winid, const char *prompt)
     /* we (ab)use the prompt as the window title */
     if (prompt)
     {
-        win->caption = malloc(strlen(prompt)+1);
-        strcpy(win->caption, prompt);
+        free(win->caption);
+        win->caption = vh_xstrdup(prompt);
     }
 
     /* assign accelerators to menuitems, if necessary */
@@ -600,8 +601,9 @@ void vh_end_menu(int winid, const char *prompt)
             /* make the accelerator part of the caption */
             if (win_elem->caption && win_elem->accelerator)
             {
-                str = malloc(strlen(win_elem->caption) + 7);
-                sprintf(str, "[%c] - %s", win_elem->accelerator, win_elem->caption);
+                size = strlen(win_elem->caption) + 7;
+                str = vh_xmalloc(size);
+                snprintf(str, size, "[%c] - %s", win_elem->accelerator, win_elem->caption);
                 free(win_elem->caption);
                 win_elem->caption = str;
             }
@@ -609,8 +611,9 @@ void vh_end_menu(int winid, const char *prompt)
             /* and of the long text that "?" shows in its place */
             if (win_elem->alt_caption && win_elem->accelerator)
             {
-                str = malloc(strlen(win_elem->alt_caption) + 7);
-                sprintf(str, "[%c] - %s", win_elem->accelerator, win_elem->alt_caption);
+                size = strlen(win_elem->alt_caption) + 7;
+                str = vh_xmalloc(size);
+                snprintf(str, size, "[%c] - %s", win_elem->accelerator, win_elem->alt_caption);
                 free(win_elem->alt_caption);
                 win_elem->alt_caption = str;
             }
@@ -669,7 +672,7 @@ static int vh_select_dropdown(struct window * win, menu_item ** menu_list)
     if (!elem)
         return -1;
 
-    *menu_list = malloc(sizeof(menu_item));
+    *menu_list = vh_xmalloc(sizeof(menu_item));
     (*menu_list)[0].item = cg.zeroany;
     (*menu_list)[0].item.a_void = elem->menu_id_v;
     (*menu_list)[0].count = -1;
@@ -713,7 +716,7 @@ int vh_select_menu(int winid, int how, menu_item ** menu_list)
             win_elem = vh_accel_to_win(win, (char)queued_event->num);
             if (win_elem)
             {
-                *menu_list = malloc(sizeof(menu_item));
+                *menu_list = vh_xmalloc(sizeof(menu_item));
                 (*menu_list)[0].item = cg.zeroany;
                 (*menu_list)[0].item.a_void = win_elem->menu_id_v;
                 (*menu_list)[0].count = -1;
@@ -813,7 +816,7 @@ int vh_select_menu(int winid, int how, menu_item ** menu_list)
         if (win_elem->selected)
         {
             n_selected++;
-            *menu_list = realloc(*menu_list, n_selected*sizeof(menu_item));
+            *menu_list = vh_xrealloc(*menu_list, n_selected, sizeof(menu_item));
             (*menu_list)[n_selected-1].item = cg.zeroany;
             (*menu_list)[n_selected-1].item.a_void = win_elem->menu_id_v;
             (*menu_list)[n_selected-1].count = win_elem->pd.count;
@@ -1029,8 +1032,9 @@ char vh_yn_function(const char *ques, const char *choices, char defchoice)
 
 void vh_getlin(const char *ques, char *input)
 {
-    if (!vh_get_input(-1, -1, ques, input))
-        strcpy(input, "\033");
+    /* the core's buffer for a line is BUFSZ */
+    if (!vh_get_input(-1, -1, ques, input, BUFSZ))
+        vh_strlcpy(input, "\033", BUFSZ);
 }
 
 
@@ -1093,7 +1097,7 @@ void vh_display_file(const char *fname, boolean complain)
     {
         if (complain == TRUE)
         {
-            sprintf(tempbuffer, "Can't open file [%s].\n", fname);
+            snprintf(tempbuffer, sizeof(tempbuffer), "Can't open file [%s].\n", fname);
             vh_messagebox(tempbuffer);
         }
         return;

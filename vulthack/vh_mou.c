@@ -277,7 +277,7 @@ void vh_mouse_set_tooltip(char * str)
     if (str && (!vh_tooltip.text || strcmp(str, vh_tooltip.text) != 0))
     {
         free(vh_tooltip.text);
-        vh_tooltip.text = strdup(str);
+        vh_tooltip.text = vh_xstrdup(str);
 
         if (vh_tooltip.background)
             SDL_DestroySurface(vh_tooltip.background);

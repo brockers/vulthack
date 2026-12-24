@@ -11,6 +11,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
+#include <ctype.h>
 #include <errno.h>
 #ifndef WIN32
 #include <fcntl.h>
@@ -904,4 +906,335 @@ FILE *vh_fopen_nofollow(const char *path)
 
     return fp;
 #endif
+}
+
+
+/************************************************************
+ * memory and strings
+ ************************************************************/
+
+static vh_nomem_fn vh_nomem_handler;
+
+
+/* what to do when there is no memory; it is not to return */
+void vh_set_nomem_handler(vh_nomem_fn handler)
+{
+    vh_nomem_handler = handler;
+}
+
+
+static void vh_nomem(const char *file, int line)
+{
+    if (vh_nomem_handler)
+        vh_nomem_handler(file, line);
+
+    /* no handler, or one that came back: there is nothing to go on with */
+    fprintf(stderr, "%s:%d: out of memory\n", file, line);
+    abort();
+}
+
+
+/* count * size bytes, filled with zeros if zeroed */
+void *vh_alloc_at(size_t count, size_t size, int zeroed, const char *file, int line)
+{
+    void *mem;
+
+    if (size && count > SIZE_MAX / size)
+        vh_nomem(file, line);
+
+    /* asking for nothing may give NULL, which is not a failure: ask for a
+     * byte, so that NULL never comes back from here */
+    if (!count || !size)
+        count = size = 1;
+
+    mem = zeroed ? calloc(count, size) : malloc(count * size);
+    if (!mem)
+        vh_nomem(file, line);
+
+    return mem;
+}
+
+
+/* make ptr hold count * size bytes; ptr may be NULL */
+void *vh_realloc_at(void *ptr, size_t count, size_t size, const char *file, int line)
+{
+    void *mem;
+
+    if (size && count > SIZE_MAX / size)
+        vh_nomem(file, line);
+
+    if (!count || !size)
+        count = size = 1;
+
+    mem = realloc(ptr, count * size);
+    if (!mem)
+        vh_nomem(file, line);
+
+    return mem;
+}
+
+
+/* a copy of str, or NULL for NULL */
+char *vh_strdup_at(const char *str, const char *file, int line)
+{
+    size_t size;
+    char *copy;
+
+    if (!str)
+        return NULL;
+
+    size = strlen(str) + 1;
+    copy = vh_alloc_at(1, size, 0, file, line);
+    memcpy(copy, str, size);
+
+    return copy;
+}
+
+
+size_t vh_strlcpy(char *dst, const char *src, size_t size)
+{
+    size_t len = strlen(src);
+
+    if (size)
+    {
+        size_t n = (len < size) ? len : size - 1;
+
+        memcpy(dst, src, n);
+        dst[n] = '\0';
+    }
+
+    return len;
+}
+
+
+size_t vh_strlcat(char *dst, const char *src, size_t size)
+{
+    size_t used = 0;
+
+    /* not strlen: dst may be unterminated within size */
+    while (used < size && dst[used])
+        used++;
+
+    if (used == size)
+        return size + strlen(src);
+
+    return used + vh_strlcpy(dst + used, src, size - used);
+}
+
+
+/* add a part of a path and the separator after it */
+static void vh_path_add(char *path, size_t size, const char *part)
+{
+    size_t len;
+
+    vh_strlcat(path, part, size);
+    len = strlen(path);
+    if (len && path[len - 1] != '/')
+        vh_strlcat(path, "/", size);
+}
+
+
+char *vh_join_path(const char *base, const char *subdir1, const char *subdir2,
+                   const char *name)
+{
+    /* each part and a separator, and the end */
+    size_t size = strlen(base) + 1 +
+                  (subdir1 ? strlen(subdir1) + 1 : 0) +
+                  (subdir2 ? strlen(subdir2) + 1 : 0) +
+                  strlen(name) + 1;
+    char *path = vh_xmalloc(size);
+
+    path[0] = '\0';
+    vh_path_add(path, size, base);
+    if (subdir1)
+        vh_path_add(path, size, subdir1);
+    if (subdir2)
+        vh_path_add(path, size, subdir2);
+    vh_strlcat(path, name, size);
+
+    return path;
+}
+
+
+/************************************************************
+ * movement keys on the tilted map
+ ************************************************************/
+
+/* The map is drawn turned by 45 degrees, so "up" on the screen is not
+ * north.  This turns a movement key into the one that moves the hero the
+ * way the key points on the screen.  num_pad says whether the digits or
+ * the letters move; last_key is this function's memory between calls. */
+int vh_rotate_key(int key, int num_pad, int no_rotation, int *last_key)
+{
+    static const char num_rotated[9] = {'2', '3', '6', '1', '5', '9', '4', '7', '8'};
+    static const char letters[] = "bjnh.lyku";
+    static const char letters_rotated[9] = {'j', 'n', 'l', 'b', '.', 'u', 'h', 'y', 'k'};
+    int is_digit = (key >= '0' && key <= '9');
+    int is_upper, lower, i;
+
+    /* the digits after "n" are a count, not a direction */
+    if (*last_key == 'n' && is_digit)
+        return key;
+
+    *last_key = key;
+
+    if (no_rotation || key == '.')
+        return key;
+
+    if (num_pad)
+    {
+        /* 0 is not a direction */
+        if (key >= '1' && key <= '9')
+            return num_rotated[key - '1'];
+    }
+    else
+    {
+        /* bit 5 is the difference between a capital and a small letter */
+        is_upper = !(key & (1 << 5));
+        lower = key | (1 << 5);
+
+        /* not strchr: it depends on the locale and can take ',' for '.' */
+        for (i = 0; letters[i]; i++)
+            if (letters[i] == lower)
+                return letters_rotated[i] & ~(is_upper << 5);
+    }
+
+    return key;
+}
+
+
+/* a digit of the keypad as the letter that moves the same way, for games
+ * that move with letters (num_pad off); with shift, the capital letter,
+ * which runs */
+int vh_keypad_to_letter(int key, int shift, int num_pad)
+{
+    static const char letter[9] = {'B', 'J', 'N', 'H', '.', 'L', 'Y', 'K', 'U'};
+
+    /* 0 is not a direction */
+    if (key < '1' || key > '9' || num_pad)
+        return key;
+
+    /* setting bit 5 makes the small letter */
+    return letter[key - '1'] | (!shift << 5);
+}
+
+
+/************************************************************
+ * the messages the game has shown
+ ************************************************************/
+
+/* A ring of the last V_MESSAGEBUF_SIZE messages and the turn each came
+ * on.  "top" is the newest; "cur" is the one the message area shows as
+ * its last line, which is older than top while the player looks back. */
+static char **vh_messages_buf = NULL;
+static int *vh_messages_ages = NULL;
+static int vh_messages_cur, vh_messages_top;
+
+
+static int vh_messages_wrap(int index)
+{
+    index %= V_MESSAGEBUF_SIZE;
+    return (index < 0) ? index + V_MESSAGEBUF_SIZE : index;
+}
+
+
+/* take in a message; it becomes the one that is shown */
+void vh_messages_put(const char *str, int turn)
+{
+    if (!str)
+        return;
+
+    if (!vh_messages_buf)
+    {
+        vh_messages_buf = vh_xcalloc(V_MESSAGEBUF_SIZE, sizeof(char *));
+        vh_messages_ages = vh_xcalloc(V_MESSAGEBUF_SIZE, sizeof(int));
+        vh_messages_top = -1;
+    }
+
+    vh_messages_top = vh_messages_wrap(vh_messages_top + 1);
+    vh_messages_cur = vh_messages_top;
+
+    /* gone round: the oldest one makes way */
+    free(vh_messages_buf[vh_messages_top]);
+
+    vh_messages_buf[vh_messages_top] = vh_xstrdup(str);
+    vh_messages_ages[vh_messages_top] = turn;
+}
+
+
+/* show the message that is "first" messages before the newest */
+void vh_messages_setshown(int first)
+{
+    vh_messages_cur = vh_messages_wrap(vh_messages_top - first);
+}
+
+
+int vh_messages_getshown(void)
+{
+    return vh_messages_wrap(vh_messages_top - vh_messages_cur);
+}
+
+
+/* the message that is offset messages before the one shown (after it, for
+ * a negative offset) and the turn it came on, or NULL if there is none */
+char *vh_messages_get(int offset, int *age)
+{
+    int msg_id;
+
+    if (age)
+        *age = 0;
+
+    if (!vh_messages_buf || offset >= V_MESSAGEBUF_SIZE || offset <= -V_MESSAGEBUF_SIZE)
+        return NULL;
+
+    msg_id = vh_messages_wrap(vh_messages_cur - offset);
+    if (!vh_messages_buf[msg_id])
+        return NULL;
+
+    if (age)
+        *age = vh_messages_ages[msg_id];
+
+    return vh_messages_buf[msg_id];
+}
+
+
+/* every message, oldest first: init starts over, NULL marks the end */
+char *vh_messages_oldest(int init)
+{
+    static int remaining = 0;
+    int msg_id;
+
+    if (!vh_messages_buf)
+        return NULL;
+
+    if (init)
+        remaining = V_MESSAGEBUF_SIZE;
+
+    while (remaining > 0)
+    {
+        remaining--;
+        msg_id = vh_messages_wrap(vh_messages_top - remaining);
+        if (vh_messages_buf[msg_id])
+            return vh_messages_buf[msg_id];
+    }
+
+    return NULL;
+}
+
+
+void vh_messages_destroy(void)
+{
+    int i;
+
+    if (!vh_messages_buf)
+        return;
+
+    for (i = 0; i < V_MESSAGEBUF_SIZE; i++)
+        free(vh_messages_buf[i]);
+
+    free(vh_messages_buf);
+    free(vh_messages_ages);
+    vh_messages_buf = NULL;
+    vh_messages_ages = NULL;
+    vh_messages_cur = vh_messages_top = 0;
 }

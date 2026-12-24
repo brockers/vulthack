@@ -123,10 +123,10 @@ void vh_player_selection(void)
 void vh_askname(void)
 {
     int done;
-    char inputbuffer[256];
+    char inputbuffer[V_INPUT_SIZE];
 
     done = vh_get_input(-1, vh_screen->h - 170,
-                         "What is your name?", inputbuffer);
+                         "What is your name?", inputbuffer, sizeof(inputbuffer));
     if (!done)
         /* Player pressed ESC during the name query, so quit the game */
         vh_bail(NULL);
@@ -182,13 +182,8 @@ static void vh_show_intro(const char *introscript_name)
           char *dot;
           
           nScenes++;
-          scene_images = (char **)realloc(scene_images, nScenes*sizeof(char *));
-          scene_images[nScenes-1] = malloc((i + 1) * sizeof(*tempbuffer));
-          if (!scene_images[nScenes - 1])
-          {
-            OOM(1);
-          }
-          strcpy(scene_images[nScenes - 1], tempbuffer + 1);
+          scene_images = vh_xrealloc(scene_images, nScenes, sizeof(char *));
+          scene_images[nScenes - 1] = vh_xstrdup(tempbuffer + 1);
           dot = strrchr(scene_images[nScenes - 1], '.');
           if (dot != NULL)
           {
@@ -200,10 +195,10 @@ static void vh_show_intro(const char *introscript_name)
               vh_write_log(V_LOG_NOTE, NULL, 0, "scene image %s not png?", scene_images[nScenes - 1]);
             }
           }
-          subtitle_rows = (int *)realloc(subtitle_rows, nScenes * sizeof(int));
+          subtitle_rows = vh_xrealloc(subtitle_rows, nScenes, sizeof(int));
 
           subtitle_rows[nScenes - 1] = 0;
-          subtitles = (char ***)realloc(subtitles, nScenes * sizeof(char **));
+          subtitles = vh_xrealloc(subtitles, nScenes, sizeof(char **));
 
           subtitles[nScenes - 1] = NULL;
         }
@@ -213,8 +208,8 @@ static void vh_show_intro(const char *introscript_name)
         if (nScenes > 0)
         {
           subtitle_rows[nScenes - 1]++;
-          subtitles[nScenes - 1] = (char **)realloc(subtitles[nScenes - 1],
-            subtitle_rows[nScenes - 1] * sizeof(char *));
+          subtitles[nScenes - 1] = vh_xrealloc(subtitles[nScenes - 1],
+            subtitle_rows[nScenes - 1], sizeof(char *));
 
           /* Remove extra whitespace from line */
           trimright(tempbuffer);
@@ -223,12 +218,7 @@ static void vh_show_intro(const char *introscript_name)
             i++;
           trimright(&tempbuffer[i]);
           /* Copy line to subtitle array */
-          subtitles[nScenes - 1][subtitle_rows[nScenes - 1] - 1] = malloc(strlen(tempbuffer + i) + 1);
-          if (!subtitles[nScenes - 1][subtitle_rows[nScenes - 1] - 1])
-          {
-            OOM(1);
-          }
-          strcpy(subtitles[nScenes - 1][subtitle_rows[nScenes - 1] - 1], tempbuffer + i);
+          subtitles[nScenes - 1][subtitle_rows[nScenes - 1] - 1] = vh_xstrdup(tempbuffer + i);
           /* DEBUG printf("%s", subtitles[nScenes-1][subtitle_rows[nScenes-1]-1]); DEBUG */
         } else
         {
@@ -572,8 +562,6 @@ int vh_init_graphics(void)
 
 void vh_destroy_graphics(void)
 {
-    int i;
-
     vh_destroy_map();
 
     /* free tilearrays, related data */
@@ -615,13 +603,7 @@ void vh_destroy_graphics(void)
     SDL_DestroySurface(vh_winelem.closebutton);
 
     /* free sound descriptions */
-    for (i = 0; i < vh_n_event_sounds; i++)
-    {
-        free (vh_event_sounds[i]->searchpattern);
-        free (vh_event_sounds[i]->filename);
-        free (vh_event_sounds[i]);
-    }
-    free (vh_event_sounds);
+    vh_event_sounds_clear();
 
     /* the pixel format belongs to SDL */
     vh_px_format = NULL;
