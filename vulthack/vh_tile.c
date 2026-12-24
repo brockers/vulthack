@@ -164,6 +164,16 @@ vh_tile * vh_get_tile_shaded(int tile_id, int shadelevel)
 
 /* vh_load_tile is the actual tile loader
  * it returns a pointer to the tile; the caller is expected to free it */
+/* what the tile configuration says about a tile, for reading; NULL for a
+ * number that is no tile */
+const struct gametiles *vh_tile_entry(int tile_id)
+{
+    if (!vh_gametiles || tile_id < 0 || tile_id >= GAMETILECOUNT)
+        return NULL;
+    return &vh_gametiles[tile_id];
+}
+
+
 vh_tile * vh_load_tile(int tile_id)
 {
     vh_tile * newtile;

@@ -86,6 +86,8 @@ extern int vh_draw_minimap(struct window * win);
 extern void vh_map_reset(void);
 /* the map's layers, for reading: the tiles chosen for each square */
 extern const vh_mapview *vh_map_layers(void);
+/* the tile that stands for a dungeon symbol (S_room, S_fountain, ...) */
+extern int vh_cmap_to_tile(int cmap);
 extern void vh_print_glyph(winid, coordxy, coordxy, const glyph_info *, const glyph_info *);
 extern int vh_object_to_tile(int mon_id, int x, int y, struct obj *in_obj);
 extern int vh_obfuscate_object(int obj_id);

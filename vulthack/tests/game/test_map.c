@@ -312,14 +312,9 @@ static void test_action_by_distance(void)
     CHECK_INT(vh_get_map_action(at(42, 8)), V_ACTION_TRAVEL);    /* the newt */
     CHECK_INT(vh_get_map_action(at(45, 10)), V_ACTION_TRAVEL);   /* the fountain */
 
-    /* Next to her, on a square with nothing on it: travel as well.  The
-     * code means to do that only where an object lies ("to suppress the
-     * messagebox listing the objects") and to step otherwise, but it asks
-     * whether the object layer is non-zero, and an empty one holds
-     * V_TILE_NONE, which is not zero.  This is how it has always played;
-     * the test records it. */
-    CHECK_INT(vh_get_map_action(at(41, 10)), V_ACTION_TRAVEL);
-    CHECK_INT(vh_get_map_action(at(39, 9)), V_ACTION_TRAVEL);
+    /* next to her, on a square with nothing on it: a step */
+    CHECK_INT(vh_get_map_action(at(41, 10)), V_ACTION_MOVE_HERE);
+    CHECK_INT(vh_get_map_action(at(39, 9)), V_ACTION_MOVE_HERE);
 
     /* her own square: search */
     CHECK_INT(vh_get_map_action(at(40, 10)), V_ACTION_SEARCH);
@@ -340,6 +335,13 @@ static void test_action_next_to_things(void)
      * there; but a boulder is stepped into, because travel will not push */
     CHECK_INT(vh_get_map_action(at(39, 10)), V_ACTION_TRAVEL);
     CHECK_INT(vh_get_map_action(at(41, 11)), V_ACTION_MOVE_HERE);
+
+    /* and that travel takes her onto the object's square */
+    CHECK_INT(vh_perform_map_action(V_ACTION_TRAVEL, at(39, 10)), CMD_REDRAW);
+    vgame_step();
+    CHECK_INT(u.ux, 39);
+    CHECK_INT(u.uy, 10);
+    forget_queued();
 
     /* a monster next to her: step into it */
     vgame_hero(41, 8);
@@ -371,11 +373,11 @@ static void test_action_on_own_square(void)
         CHECK_INT(vh_get_map_action(at(up->sx, up->sy)), V_ACTION_GO_UP);
     }
 
-    /* next to those things, a click is like one on any other square */
+    /* next to those things, a click is a step like any other */
     vgame_hero(44, 10);
-    CHECK_INT(vh_get_map_action(at(45, 10)), V_ACTION_TRAVEL);
+    CHECK_INT(vh_get_map_action(at(45, 10)), V_ACTION_MOVE_HERE);
     vgame_hero(36, 10);
-    CHECK_INT(vh_get_map_action(at(35, 10)), V_ACTION_TRAVEL);
+    CHECK_INT(vh_get_map_action(at(35, 10)), V_ACTION_MOVE_HERE);
 }
 
 static void test_action_doors(void)
@@ -390,10 +392,10 @@ static void test_action_doors(void)
     vgame_hero(33, 8);
     CHECK_INT(vh_get_map_action(at(33, 9)), V_ACTION_OPEN_DOOR);
 
-    /* an open door is like any other square */
+    /* an open door is walked through */
     levl[33][9].doormask = D_ISOPEN;
     vgame_redraw();
-    CHECK_INT(vh_get_map_action(at(33, 9)), V_ACTION_TRAVEL);
+    CHECK_INT(vh_get_map_action(at(33, 9)), V_ACTION_MOVE_HERE);
 }
 
 static void test_cursor(void)
@@ -444,8 +446,8 @@ static void test_plain_keys(void)
     CHECK_PTR(vh_eventstack_get(), NULL);
 }
 
-/* the step to each of the eight squares around her takes her there, and
- * so does the travel that a click on such a square gives */
+/* a click on each of the eight squares around her is a step, and the key
+ * for it takes her there */
 static void test_step_goes_to_clicked_square(void)
 {
     int dx, dy, key, action;
@@ -458,19 +460,15 @@ static void test_step_goes_to_clicked_square(void)
                 continue;
 
             vgame_hero(20, 5);
-            key = vh_perform_map_action(V_ACTION_MOVE_HERE, at(20 + dx, 5 + dy));
-            CHECK(key != 0);
-            vgame_key(key);
-            CHECK_INT(u.ux, 20 + dx);
-            CHECK_INT(u.uy, 5 + dy);
-
-            vgame_hero(20, 5);
             action = vh_get_map_action(at(20 + dx, 5 + dy));
+            CHECK_INT(action, V_ACTION_MOVE_HERE);
             key = vh_perform_map_action(action, at(20 + dx, 5 + dy));
+            CHECK(key != 0);
+            CHECK_PTR(cmdq_peek(CQ_CANNED), NULL);
+
             vgame_key(key);
             CHECK_INT(u.ux, 20 + dx);
             CHECK_INT(u.uy, 5 + dy);
-            forget_queued();
         }
 
     /* a square that is not next to her has no step */

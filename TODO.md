@@ -120,21 +120,19 @@ game linked in.
   "Name monster" carried through the game (the harness's port does not
   hand queued positions to the core as `vh_nh_poskey` does), the Rogue
   level's letters, priests, blindness and hallucination.
-- `vh_get_map_action` answers "travel" for every square next to the hero
-  that has no monster and no boulder on it.  It means to do so only where
-  an object lies and to step otherwise, but tests the object layer
-  against zero, and an empty layer holds `V_TILE_NONE`.  Travel to the
-  next square moves there by the normal rules, so play is nearly the
-  same; `test_map.c` records what it does now.  Decide which is wanted.
 - `vh_get_map_action` and `vh_get_map_cursor` decide from the hero's
   position and the tiles of one square: they could move to
   `vh_evlogic.c` and be unit-tested without the game.
-- Test the tile configuration in `vh_tileconfig.c` here too.  Name
-  lookup and redirects are plain logic, but they are driven by the game's
-  tables of object and monster names and by a parser that bison generates,
-  so they did not fit in step 1.  Worth checking: every object, monster and
-  map symbol in the game resolves to a tile, and a redirect to the first
-  tile of a type is not taken for "no entry".
+- Done: `test_tileconfig.c`.  The shipped configuration gives every
+  object, object icon, monster, statue, figurine, explosion, cursor, map
+  symbol, wall, floor and edge of this game a picture that loads, and its
+  styles name tiles of the right kind; a configuration is read as written
+  (names, offsets, redirections, defaults, a redirection to the first
+  tile of a type, chains, the three kinds of style), and reading the file
+  twice gives the same result.  Not covered: syntax errors and styles
+  that name unknown tiles, because the parser ends the program on them
+  (`yyerror` calls `exit`); having it report the error and keep the
+  previous tiles would make that testable and kinder.
 - `#wizloaddes` with a file that does not load makes the core read outside
   the map (`get_level_extends` in `mkmaze.c`, index 80 of 80, reported by
   UBSan): it finishes a level that has nothing on it.  Wizard mode only;

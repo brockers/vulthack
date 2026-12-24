@@ -292,6 +292,14 @@ void vh_map_reset(void)
 }
 
 
+int vh_cmap_to_tile(int cmap)
+{
+    if (cmap < 0 || cmap > MAXPCHARS)
+        return V_TILE_NONE;
+    return vh_tilemap_misc[cmap];
+}
+
+
 const vh_mapview *vh_map_layers(void)
 {
     return &vh_map;
@@ -1226,9 +1234,10 @@ int vh_get_map_action(point mappos)
     if (vh_map.obj[mappos.y][mappos.x] == OBJTILEOFFSET + BOULDER)
         return V_ACTION_MOVE_HERE;
 
-    /* if the square contains an object and there is no monster ther, use trvel after all
-     * to suppress the messegebox listing the objects */
-    if (vh_map.obj[mappos.y][mappos.x] && !svl.level.monsters[mappos.x][mappos.y])
+    /* if the square contains an object and there is no monster there, use travel after all
+     * to suppress the message box listing the objects */
+    if (vh_map.obj[mappos.y][mappos.x] != V_TILE_NONE &&
+        !svl.level.monsters[mappos.x][mappos.y])
         return V_ACTION_TRAVEL;
 
     if (u.ux != mappos.x || u.uy != mappos.y)

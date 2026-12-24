@@ -12,6 +12,7 @@
 extern void vh_put_tile_shaded(int x, int y, int tile_id, int shadelevel);
 extern int vh_load_gametiles(void);
 extern vh_tile * vh_load_tile(int tile_id);
+extern const struct gametiles *vh_tile_entry(int tile_id);
 extern void vh_unload_gametiles(void);
 extern vh_tile * vh_get_tile_shaded(int tile_id, int shadelevel);
 extern void vh_tilecache_discard(void);

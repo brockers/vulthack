@@ -230,6 +230,8 @@ char *cursornames[V_CURSOR_MAX] = {
 
 
 
+extern int line_number; /* the lexer's */
+
 static void init_objnames();
 static void init_monnames();
 static void init_explnames();
@@ -268,7 +270,9 @@ void vh_parse_tileconf(FILE *fp, struct gametiles **gt_ptr)
         memset(tmp_gametiles[i], 0, vh_typecount[i] * sizeof(tmp_tile));
     }
 
-    /* tell the lexer about the input file and start the parser */
+    /* tell the lexer about the input file and start the parser; the file
+     * may be read more than once, and errors name the line */
+    line_number = 1;
     yyrestart(fp);
     yyparse();
 
@@ -317,6 +321,37 @@ void vh_parse_tileconf(FILE *fp, struct gametiles **gt_ptr)
                 gametiles[tilenum].hs_x = deftiles[i].hs_x;
                 gametiles[tilenum].hs_y = deftiles[i].hs_y;
             }
+        }
+    }
+
+
+    /* A tile may point to one that itself points on ("gold dragon scale
+     * mail looks like the yellow one, which looks like scale mail").  The
+     * rest of the interface follows one pointer only, so every tile is
+     * made to point at the tile that has the picture.  This needs all of
+     * gametiles, because a tile may point to one further down. */
+    for (i = 0; i < NUM_TILETYPES; i++)
+    {
+        for (j = 0; j < vh_typecount[i]; j++)
+        {
+            int hops = 0, target;
+
+            tilenum = typeoffset[i] + j;
+            if (gametiles[tilenum].filename || gametiles[tilenum].ptr == -1)
+                continue;
+
+            target = gametiles[tilenum].ptr;
+            while (!gametiles[target].filename && gametiles[target].ptr != -1 &&
+                   hops++ < GAMETILECOUNT)
+                target = gametiles[target].ptr;
+
+            if (gametiles[target].filename)
+                gametiles[tilenum].ptr = target;
+            else
+                /* tiles that point at each other in a circle, or at one
+                 * that has nothing */
+                vh_write_log(V_LOG_NOTE, NULL, 0, "Tile config: %s.%s points to no picture\n",
+                                   typenames[i], tilenames[i][j]);
         }
     }
 
