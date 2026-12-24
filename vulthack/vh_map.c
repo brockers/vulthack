@@ -292,6 +292,12 @@ void vh_map_reset(void)
 }
 
 
+const vh_mapview *vh_map_layers(void)
+{
+    return &vh_map;
+}
+
+
 void vh_destroy_map(void)
 {
     int i;

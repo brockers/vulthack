@@ -28,6 +28,7 @@ SHA256 = sha256sum
 help:
 	@echo "to build NetHack in your home directory: $(MAKE) nethack-home"
 	@echo "to run the unit tests:                   $(MAKE) test"
+	@echo "to test the code that needs the game:    $(MAKE) gametest"
 	@echo "to play the game from scripts:           $(MAKE) smoke"
 
 install:
@@ -45,6 +46,13 @@ test check:
 # xdotool (see vulthack/tests/smoke).  "make smoke SCENARIOS=20-move" runs one.
 smoke:
 	sh vulthack/tests/smoke/smoke.sh $(SCENARIOS)
+
+# tests of the interface's code that needs the game linked in, in the
+# same sanitizer build as "make smoke"; needs everything a real build
+# needs, but no display (see vulthack/tests/game).
+# "make gametest GAMETESTS=harness" runs one.
+gametest:
+	sh vulthack/tests/game/gametest.sh $(GAMETESTS)
 
 # build the game and install it into testdir/; this needs everything a
 # real build needs

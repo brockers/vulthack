@@ -599,6 +599,34 @@ vh_tileconfig.lexer.c: $(VHDIR)/vh_tileconfig.lexer.l vh_tileconfig.parser.h
 $(TARGETPFX)vh_tileconfig.%.o: vh_tileconfig.%.c $(VHHDR) $(HACK_H)
 	$(CC) $(CFLAGS) $(VHCFLAGS) -I. -Wno-unused-function -c -o $@ $<
 
+# Vulthack: tests that need the game linked in (win/vulthack/tests/game;
+# "make gametest" at the top of the tree runs them).  Each test_NAME.c
+# there becomes a program vgt_NAME: the whole game, with the harness in
+# vgame.c in place of main() and of the window port.  None of this is part
+# of "all" or of what is installed.
+VGDIR = $(VHDIR)/tests/game
+VGNAMES = harness map
+VGHDR = $(VGDIR)/vgame.h $(VHDIR)/tests/vtest.h
+# the game's objects without its main(): unixmain.c is compiled again with
+# that function renamed, for the other things the core needs from it
+VGGAMEOBJ = $(filter-out $(TARGETPFX)unixmain.o,$(HOBJ)) $(TARGETPFX)vg_unixmain.o
+
+.PHONY: gametests
+gametests: $(addprefix vgt_,$(VGNAMES))
+# keep the tests' objects, which make would otherwise remove after linking
+.SECONDARY: $(addprefix $(TARGETPFX)vg_test_,$(addsuffix .o,$(VGNAMES)))
+
+$(TARGETPFX)vg_unixmain.o: ../sys/unix/unixmain.c $(HACK_H)
+	$(CC) $(CFLAGS) -Dmain=vgame_not_main -Wno-missing-prototypes -c -o $@ $<
+
+$(TARGETPFX)vg_%.o: $(VGDIR)/%.c $(VGHDR) $(VHHDR) $(HACK_H)
+	$(CC) $(CFLAGS) $(VHCFLAGS) -I$(VGDIR) -I$(VHDIR)/tests -c -o $@ $<
+
+vgt_%: $(TARGETPFX)vg_test_%.o $(TARGETPFX)vg_vgame.o $(VGGAMEOBJ) $(DATE_O) $(TARGET_HACKLIB)
+	$(TARGET_LINK) $(TARGET_LFLAGS) -o $@ $< $(TARGETPFX)vg_vgame.o \
+		$(VGGAMEOBJ) $(DATE_O) $(TARGET_HACKLIB) $(WINLIB) \
+		$(TARGET_LIBS) $(LUALIBS) $(AUTOLIBS)
+
 endif   # MAKEFILE_SRC
 endif   # WANT_WIN_VULTHACK
 

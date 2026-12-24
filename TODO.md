@@ -99,24 +99,46 @@ About 1,500 lines have no SDL in them but read NetHack's data directly:
 the level, the hero, monsters, objects.  They can only be tested with the
 game linked in.
 
-- Build a harness that links the NetHack core with no window port (or a
-  stub one whose `print_glyph` records what it is given) and sets up a
-  small level.  NetHack's own tests in `nethack/test/*.lua` show how to
-  build levels with `des.*` and move the hero from a script.
-- With that, test in `vh_map.c`: the tile chosen for a glyph
-  (`vh_monster_to_tile`, `vh_object_to_tile`, the dungeon
-  feature table), wall and floor-edge selection, and the action a click on
-  a square leads to (`vh_get_map_action`,
-  `vh_perform_map_action`).  The three click bugs fixed in December
-  2026 (travel, "What's this", "Name monster") were all in that last pair.
+- Done: the harness.  `make gametest` builds one program for each
+  `vulthack/tests/game/test_NAME.c` in the sanitizer build that
+  `make smoke` uses, and runs them without a display.  `vgame.c` there
+  starts a new game in place of `main()`, with a window port that shows
+  nothing, records the glyphs the core prints and hands them to
+  `vh_print_glyph`; a test puts its level in place with `vgame_level()`
+  (des-file Lua, as for `#wizloaddes`).  See the `README` there.
+  `test_harness.c` tests the harness itself.  A test can let the game's
+  loop go round (`vgame_step`, `vgame_key`), and the dice are the same in
+  every run.
+- Done: `test_map.c`.  The tile chosen for monsters, objects (statues,
+  unidentified bags), furniture, doors and traps; the wall faces that
+  `vh_draw_level` sets; `vh_get_map_action` and `vh_get_map_cursor` on a
+  level with things on it; and `vh_perform_map_action`: the keys, what is
+  queued for travel, "What's this" and "Name monster", and, by giving the
+  game what was produced, that the hero steps, travels, picks up and opens
+  a door where the click was.  Not covered: the context menu
+  (`vh_get_map_contextmenu`, which opens a window), "What's this" and
+  "Name monster" carried through the game (the harness's port does not
+  hand queued positions to the core as `vh_nh_poskey` does), the Rogue
+  level's letters, priests, blindness and hallucination.
+- `vh_get_map_action` answers "travel" for every square next to the hero
+  that has no monster and no boulder on it.  It means to do so only where
+  an object lies and to step otherwise, but tests the object layer
+  against zero, and an empty layer holds `V_TILE_NONE`.  Travel to the
+  next square moves there by the normal rules, so play is nearly the
+  same; `test_map.c` records what it does now.  Decide which is wanted.
+- `vh_get_map_action` and `vh_get_map_cursor` decide from the hero's
+  position and the tiles of one square: they could move to
+  `vh_evlogic.c` and be unit-tested without the game.
 - Test the tile configuration in `vh_tileconfig.c` here too.  Name
   lookup and redirects are plain logic, but they are driven by the game's
   tables of object and monster names and by a parser that bison generates,
   so they did not fit in step 1.  Worth checking: every object, monster and
   map symbol in the game resolves to a tile, and a redirect to the first
   tile of a type is not taken for "no entry".
-- These tests need the build container (SDL headers, bison, flex), unlike
-  `make test`, so give them their own target.
+- `#wizloaddes` with a file that does not load makes the core read outside
+  the map (`get_level_extends` in `mkmaze.c`, index 80 of 80, reported by
+  UBSan): it finishes a level that has nothing on it.  Wizard mode only;
+  the harness steps around it.
 
 ### Unbounded string calls and unchecked allocations
 

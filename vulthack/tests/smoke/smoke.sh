@@ -12,6 +12,8 @@
 #   SMOKE_DIR        where to build and run (default: build/ beside this file)
 #   SMOKE_SANITIZE   0 to build without the sanitizers
 #   SMOKE_NOBUILD    1 to reuse what the last run built
+#   SMOKE_BUILDONLY  1 to build and install the copy and stop there (the
+#                    tests in ../game use it)
 #   SMOKE_DISPLAY    X display number to use (default: 97)
 #
 # See README beside this file.
@@ -38,7 +40,9 @@ log=$gamedir/vulthack_log.txt
 # ---------------------------------------------------------------- tools
 
 missing=
-for tool in Xvfb xdotool cc make bison flex pkg-config tar; do
+tools="cc make bison flex pkg-config tar"
+[ "${SMOKE_BUILDONLY:-0}" = 1 ] || tools="Xvfb xdotool $tools"
+for tool in $tools; do
     command -v $tool >/dev/null 2>&1 || missing="$missing $tool"
 done
 [ -z "$missing" ] || die "missing tools:$missing (see README.md)"
@@ -87,6 +91,7 @@ else
     build
 fi
 [ -x "$gamedir/vulthack" ] || die "no game in $gamedir"
+[ "${SMOKE_BUILDONLY:-0}" = 1 ] && exit 0
 
 # everybody may use wizard mode in this copy
 sed -i 's/^WIZARDS=.*/WIZARDS=*/' "$gamedir/sysconf"

@@ -1,0 +1,78 @@
+Tests of the interface's code that needs the game
+=================================================
+
+    make gametest                     from the top of the tree: every test
+    make gametest GAMETESTS=harness   one test program (or several, in quotes)
+
+Some of the interface reads NetHack's data directly: the level, the hero,
+monsters, objects.  The unit tests in the directory above ("make test")
+cannot reach that code, because they link neither the game nor SDL.  The
+tests here link the whole game.
+
+gametest.sh uses the copy of the tree that the scripted run builds with
+AddressSanitizer and UndefinedBehaviorSanitizer (../smoke/build, or
+SMOKE_DIR), builds one program for each test_NAME.c here, and runs them in
+the installed copy's directory.  It needs what a build of the game needs
+(so: the build container), but no display.
+
+The harness
+-----------
+
+vgame.c stands in for main() and for the window port:
+
+- It starts a new game as sys/unix/unixmain.c does, up to newgame(): wizard
+  mode, a female human Valkyrie, no pet, nobody's own options.  The game's
+  loop is never entered; the tests run in its place.
+- Its window port shows nothing and answers every question at once (see
+  vgame_answer_yn and vgame_answer_line).  What the core prints on the map
+  it records (vgame_glyph) and hands to the interface's vh_print_glyph, so
+  the interface's own picture of the map (vh_map_layers) is filled as it is
+  in the game.
+- The game's loop is entered one round at a time: vgame_step() runs the
+  next queued command or goes on with a travel, vgame_key() gives the game
+  a key as its next command.  vgame_hero() puts the hero on a square.
+- The dice are the same in every run (vgame_seed): the hero, the first
+  level and what happens after each vgame_level() do not change from run
+  to run.
+- It sets up the parts of the interface the map code needs: the options,
+  the map's layers, the tile configuration, the root window.  SDL is linked
+  in but never started; vh_screen is a surface in memory.  Code that draws
+  text or needs the window, the mouse or sound will not work here.
+- If the game reports a bug of its own ("impossible", "Program in
+  disorder", "panic") and no test collected it with vgame_bug_reports(),
+  the run fails.
+
+Writing a test
+--------------
+
+    static void test_something(void)
+    {
+        CHECK(vgame_level(
+            "des.level_flags('noflip');\n"
+            "des.level_init({ style = 'solidfill', fg = '.', lit = true });\n"
+            "des.teleport_region({ region = {40,10,40,10},"
+            " region_islev = true, dir = 'both' });\n"));
+        ... call the interface, look at the game ...
+    }
+
+    int main(int argc, char **argv)
+    {
+        vgame_start(argc, argv);
+        RUN(test_something);
+        return vgame_end(vtest_done());
+    }
+
+The checks are those of ../vtest.h.  A level is des-file Lua, as for
+#wizloaddes; nethack/test/*.lua and nethack/dat/*.lua show what it can do.
+Without a des.map, des.monster and des.object count columns from 0, so x
+is one less than the column the thing ends up in.
+
+A new test file test_NAME.c also needs NAME added to VGNAMES in
+nethack/sys/unix/hints/linux-vulthack.
+
+test_harness.c tests the harness itself; test_map.c the map code: the
+tile chosen for what is on a square, what a click does, and that the game,
+given what the interface produced for the click, does what was meant.
+
+Prefer a unit test in the directory above wherever the code can be made to
+do without the game: those run in a second on any machine.

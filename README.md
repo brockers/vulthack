@@ -1,46 +1,36 @@
 # Vulthack
 
-NetHack 5.0.0 with an isometric graphical interface.
+NetHack 5.0.0 with an isometric SDL 3 graphical interface.
 
 Vulthack is based on Vulture's Eye, from the vultures project
 (git://github.com/clivecrous/vultures.git, home page formerly
-http://clivecrous.lighthouseapp.com/projects/11282/home), which was in
+<http://clivecrous.lighthouseapp.com/projects/11282/home>), which was in
 turn based on Falcon's Eye.  It is a separate project that continues that
-work; it is not a release of Vulture's Eye.
+work; but never supported NetHack 5 or SDL 3.
 
 ## What is in this tree
 
-| Directory | Contents |
-|---|---|
-| `nethack/` | NetHack 5.0.0, with the few changes the interface needs |
+| Directory   | Contents |
+|-------------|----------|
+| `nethack/`  | NetHack 5.0.0, with the few changes the interface needs |
 | `vulthack/` | the interface, its artwork, sounds and tile configuration |
-| `dist/` | desktop entry, and macOS and Windows packaging files that have not been built since NetHack 5.0 |
-
-Saved games and bones files written by Vulture's Eye 2.x (NetHack 3.4.3)
-cannot be loaded by Vulthack.
-
-Vulture's Claw, the same interface for Slash'EM, was part of this tree up
-to version 2.2.0 and has been removed.  It is still in the git history.
+| `dist/`     | desktop entry, and macOS and Windows packaging files that have not been built since NetHack 5.0 |
 
 ## Building and testing
 
-### What you need
+### Testing Dependancies
 
-| For | Packages (Fedora names) |
-|---|---|
-| Unit tests | `gcc` `make` |
-| Unit tests with sanitizers | `libasan` `libubsan` |
-| Scripted play (`make smoke`) | everything below, the two above, and `xorg-x11-server-Xvfb` `xdotool` `ImageMagick` |
-| Building the game | `bison` `flex` `pkgconf` `SDL3-devel` `SDL3_mixer-devel` `SDL3_ttf-devel` `libpng-devel` `ncurses-devel` `groff` |
+| For                           | Packages Dependancies |
+|-------------------------------|-----------------------|
+| Unit tests                    | `gcc` `make` |
+| Unit tests with sanitizers    | `libasan` `libubsan` |
+| Scripted play (`make smoke`)  | everything above, and `xorg-x11-server-Xvfb` `xdotool` `ImageMagick` |
 
-On Fedora:
+### Building Dependancies
 
-    sudo dnf install gcc make libasan libubsan bison flex groff \
-        pkgconf SDL3-devel SDL3_mixer-devel SDL3_ttf-devel \
-        libpng-devel ncurses-devel
-
-The game uses SDL 3.  The
-Lua that NetHack 5.0 needs is included in `nethack/lib/`.
+`bison` `flex` `pkgconf` `SDL3-devel` `SDL3_mixer-devel` `SDL3_ttf-devel` `libpng-devel` `ncurses-devel` `groff`
+The game uses SDL 3.  
+The Lua that NetHack 5.0 needs is included in `nethack/lib/`.
 
 ### Build
 
