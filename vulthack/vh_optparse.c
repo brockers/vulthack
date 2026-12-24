@@ -16,6 +16,7 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <unistd.h>
 
 #include "vh_opt.h"
 #include "vh_util.h"
@@ -62,6 +63,8 @@ void vh_opts_set_defaults(void)
     vh_strlcpy(vh_opts.macro[1], "n20s", sizeof(vh_opts.macro[1]));
     for (i = 2; i < 6; i++)
         vh_opts.macro[i][0] = '\0';
+
+    vh_opts.screenshot_dir[0] = '\0';
 }
 
 
@@ -152,6 +155,15 @@ void vh_read_main_config(FILE * fp)
             vh_opts.highlight_cursor_square = atoi(param);
         else if (key_is(configline, optend, "debug"))
             vh_opts.debug = atoi(param);
+        else if (key_is(configline, optend, "screenshot_dir"))
+        {
+            /* the rest of the line, which may have spaces in it, without
+             * the end of the line */
+            vh_strlcpy(vh_opts.screenshot_dir, param, sizeof(vh_opts.screenshot_dir));
+            len = strlen(vh_opts.screenshot_dir);
+            while (len > 0 && isspace((unsigned char)vh_opts.screenshot_dir[len-1]))
+                vh_opts.screenshot_dir[--len] = '\0';
+        }
         else if (!strncmp(configline, "macro", 5))
         {
             macronum = atoi(configline+5);
@@ -334,6 +346,7 @@ void vh_write_main_config(FILE * fp)
     fprintf(fp, "no_key_translation=%d\n", vh_opts.no_key_translation);
     fprintf(fp, "highlight_cursor_square=%d\n", vh_opts.highlight_cursor_square);
     fprintf(fp, "debug=%d\n", vh_opts.debug);
+    fprintf(fp, "screenshot_dir=%s\n", vh_opts.screenshot_dir);
 
     /* an empty one is written too: F1 and F2 have macros by default,
      * which a player may have emptied */
@@ -367,6 +380,78 @@ char * vh_get_userdir(void)
 
     return vh_join_path(home ? home : ".", ".config", "vulthack", "");
 #endif
+}
+
+
+#ifndef WIN32
+static int vh_is_directory(const char *path)
+{
+    struct stat st;
+
+    return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+#endif
+
+
+/* The directory that screenshots go into; the caller frees it.  It is the
+ * one the screenshot_dir option names: an absolute path, or one in the
+ * player's home directory ("~/shots" and "shots" are the same).  Without
+ * the option it is ~/Pictures if there is such a directory, and else the
+ * directory of the player's config files.  The game's own directory is
+ * not the player's to write to. */
+char * vh_screenshot_dir(void)
+{
+#ifdef WIN32
+    return vh_get_userdir();
+#else
+    const char *home = getenv("HOME");
+    const char *dir = vh_opts.screenshot_dir;
+    char *path;
+
+    if (!home || !home[0])
+        home = ".";
+
+    if (dir[0] == '/')
+        return vh_xstrdup(dir);
+
+    if (dir[0])
+    {
+        if (dir[0] == '~' && (dir[1] == '/' || dir[1] == '\0'))
+            dir++;
+        while (dir[0] == '/')
+            dir++;
+        return vh_join_path(home, NULL, NULL, dir);
+    }
+
+    path = vh_join_path(home, NULL, NULL, "Pictures");
+    if (vh_is_directory(path))
+        return path;
+    free(path);
+
+    return vh_get_userdir();
+#endif
+}
+
+
+/* the name for a new screenshot in dir: the first of vulthack-000.png to
+ * vulthack-999.png that is not there yet.  The caller frees it; NULL if
+ * all of them are taken. */
+char * vh_screenshot_file(const char *dir)
+{
+    char name[32];
+    char *path;
+    int i;
+
+    for (i = 0; i < 1000; i++)
+    {
+        snprintf(name, sizeof(name), "vulthack-%03d.png", i);
+        path = vh_join_path(dir, NULL, NULL, name);
+        if (access(path, F_OK) != 0)
+            return path;
+        free(path);
+    }
+
+    return NULL;
 }
 
 

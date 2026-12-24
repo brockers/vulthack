@@ -47,6 +47,22 @@ static void vh_restore_group(gid_t game_group)
 }
 
 
+/* Around reading or writing a file of the player's from another part of
+ * the interface: as the player, and then as the game again. */
+static gid_t vh_player_files_group;
+
+void vh_player_files_begin(void)
+{
+    vh_player_files_group = vh_drop_group();
+}
+
+
+void vh_player_files_end(void)
+{
+    vh_restore_group(vh_player_files_group);
+}
+
+
 void vh_read_options(void)
 {
     FILE *fp;

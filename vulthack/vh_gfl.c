@@ -16,6 +16,7 @@
 
 #include "vh_gfl.h"
 #include "vh_gen.h"
+#include "vh_opt.h"
 #include "vh_win.h"
 #include "vh_sdl.h"
 
@@ -264,35 +265,39 @@ cleanup: /* <- */
 
 /*-------------------------------------
 Save the contents of the screen (ie.
-back buffer) into a BMP file.
+back buffer) into a PNG file.
 ---------------------------------------*/
 void vh_save_screenshot(void)
 {
-    char *filename;
-    int i;
-    char msg[256];
-    char namebuf[20];
+    char msg[1200];
+    char *dir, *filename;
+    int made, saved = 0;
 
-    for (i = 0; i < 1000; i++)
-    {
-        snprintf(namebuf, sizeof(namebuf), "scree%03d.png", i);
-        filename = vh_make_filename(NULL, NULL, namebuf);
-        if (access(filename, R_OK) != 0)
-        {
-            if (vh_save_png(vh_screen, filename, 0))
-                snprintf(msg, sizeof(msg), "Screenshot saved as %s.", namebuf);
-            else
-                snprintf(msg, sizeof(msg), "Could not save a screenshot as %s.", filename);
+    /* where it goes and what it is called is decided in vh_optparse.c.
+     * The file is the player's: written as the player, not with the
+     * rights the game may have been installed with. */
+    vh_player_files_begin();
 
-            if (vh_windows_inited)
-                vh_messagebox(msg);
-            else
-                vh_messages_add(msg);
+    dir = vh_screenshot_dir();
+    made = vh_make_dirs(dir);
+    filename = made ? vh_screenshot_file(dir) : NULL;
+    if (filename)
+        saved = vh_save_png(vh_screen, filename, 0);
 
-            free(filename);
-            return;
-        }
-        free(filename);
-    }
-    vh_messagebox("Too many screenshots already saved.");
+    vh_player_files_end();
+
+    if (saved)
+        snprintf(msg, sizeof(msg), "Screenshot saved as %s.", filename);
+    else if (made && !filename)
+        snprintf(msg, sizeof(msg), "Too many screenshots already saved in %s.", dir);
+    else
+        snprintf(msg, sizeof(msg), "Could not save a screenshot in %s.", dir);
+
+    if (vh_windows_inited)
+        vh_messagebox(msg);
+    else
+        vh_messages_add(msg);
+
+    free(filename);
+    free(dir);
 }

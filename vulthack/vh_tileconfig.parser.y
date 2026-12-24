@@ -17,14 +17,6 @@
 #include "vh_tileconfig.h"
 #include "vh_util.h"
 
-extern int line_number;
-
-void yyerror(const char *str)
-{
-    fprintf(stderr,"error: %s on line %d\n", str, line_number);
-    exit(1);
-}
-
 int yywrap()
 {
     return 1;
@@ -59,6 +51,17 @@ int yywrap()
 %type <floorarray> floortilearray
 
 
+/* what a line that is not in order leaves behind */
+%destructor { free($$); } <string>
+%destructor { free($$.name); } <tileinfo>
+%destructor { free($$.tiles); } <row>
+%destructor {
+    int n;
+    for (n = 0; n < $$.rowcount; n++)
+        free($$.rows[n].tiles);
+    free($$.rows);
+} <floorarray>
+
 %start lines
 
 %%
@@ -72,6 +75,12 @@ line            : EOL
                 | wallsline
                 | edgeline
                 | floorline
+                  /* a line that is not in order: yyerror has said so; go
+                   * on with the next line */
+                | error EOL
+                {
+                    yyerrok;
+                }
                 ;
 
                 /* normal tile specification */
@@ -113,28 +122,44 @@ edgeline        : EDGESTYLE '(' STRING ')' '=' '(' IDENTIFIER IDENTIFIER IDENTIF
                 /* define a floorstyle, ie an X*Y pattern of tiles */
 floorline       : FLOORSTYLE '(' STRING ')' '=' '(' NUMBER NUMBER floortilearray ')' EOL
                 {
-                    int i, j, style_id;
+                    int i, j, ok = 1;
 
-                    style_id = vh_get_floorstyle_from_name($3);
+                    /* The end of the line has been read, so a style that is
+                     * not in order is reported and left out here: YYERROR
+                     * would skip to the end of the next line as well. */
 
-                    if ($9.rowcount != $8)
-                        YYERROR;
+                    /* an unknown name is reported there */
+                    int style_id = vh_get_floorstyle_from_name($3);
 
-                    for (i = 0; i < $8; i++)
-                        if ($9.rows[i].length != $7)
-                            YYERROR;
-
-                    int *tilearray = vh_xcalloc((size_t) $7 * $8, sizeof(int));
-                    for (i = 0; i < $8; i++)
+                    if (style_id == -1)
+                        ok = 0;
+                    else if ($7 < 1 || $8 < 1 || $9.rowcount != $8)
                     {
-                        for (j = 0; j < $7; j++)
-                            tilearray[i * $7 + j] = $9.rows[i].tiles[j];
-                        free($9.rows[i].tiles);
+                        yyerror("a floor style needs as many rows as it says");
+                        ok = 0;
                     }
+                    else
+                        for (i = 0; i < $8 && ok; i++)
+                            if ($9.rows[i].length != $7)
+                            {
+                                yyerror("each row of a floor style needs as many tiles as it says");
+                                ok = 0;
+                            }
+
+                    if (ok)
+                    {
+                        int *tilearray = vh_xcalloc((size_t) $7 * $8, sizeof(int));
+
+                        for (i = 0; i < $8; i++)
+                            for (j = 0; j < $7; j++)
+                                tilearray[i * $7 + j] = $9.rows[i].tiles[j];
+
+                        vh_setup_floorstyle(style_id, $7, $8, tilearray);
+                    }
+
+                    for (i = 0; i < $9.rowcount; i++)
+                        free($9.rows[i].tiles);
                     free($9.rows);
-
-                    vh_setup_floorstyle(style_id, $7, $8, tilearray);
-
                     free($3);
                 }
                 ;
@@ -158,26 +183,34 @@ floortilearray  : '(' floortilerow ')' /* first or only row of a floor array */
 
 floortilerow    : IDENTIFIER
                 {
+                    /* get tile index returns -1 for unknown identifiers */
+                    int tile = vh_get_tile_index(TT_FLOOR, $1, 0);
+
+                    if (tile == -1)
+                    {
+                        yyerror("a floor style names a floor tile that is not defined");
+                        YYERROR;
+                    }
+
                     $$.length = 1;
                     $$.tiles = vh_xmalloc(sizeof(int));
-                    $$.tiles[0] = vh_get_tile_index(TT_FLOOR, $1, 0);
+                    $$.tiles[0] = tile;
                     free($1);
-
-                    /* get tile index returns -1 for unknown identifiers */
-                    if ($$.tiles[$$.length - 1] == -1)
-                        YYERROR;
                 }
                 | floortilerow IDENTIFIER
                 {
-                    $$.length = $1.length;
-                    $$.tiles = $1.tiles;
+                    int tile = vh_get_tile_index(TT_FLOOR, $2, 0);
 
-                    $$.length++;
-                    $$.tiles = vh_xrealloc($$.tiles, $$.length, sizeof(int));
-                    $$.tiles[$$.length - 1] = vh_get_tile_index(TT_FLOOR, $2, 0);
-                    free($2);
-                    if ($$.tiles[$$.length - 1] == -1)
+                    if (tile == -1)
+                    {
+                        yyerror("a floor style names a floor tile that is not defined");
                         YYERROR;
+                    }
+
+                    $$.length = $1.length + 1;
+                    $$.tiles = vh_xrealloc($1.tiles, $$.length, sizeof(int));
+                    $$.tiles[$$.length - 1] = tile;
+                    free($2);
                 }
                 ;
 

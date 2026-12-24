@@ -296,6 +296,7 @@ int vh_load_gametiles(void)
 {
     char * filename;
     FILE * fp;
+    int errors;
 
     /* load gametiles.bin */
     filename = vh_make_filename(V_CONFIG_DIRECTORY, NULL, "vulthack_tiles.conf");
@@ -307,7 +308,12 @@ int vh_load_gametiles(void)
         exit(1);
     }
 
-    vh_parse_tileconf(fp, &vh_gametiles);
+    /* lines that are not in order have been reported one by one and left
+     * out; the game goes on with the rest */
+    errors = vh_parse_tileconf(fp, &vh_gametiles);
+    if (errors)
+        fprintf(stderr, "vulthack_tiles.conf: %d line%s left out\n", errors,
+                errors == 1 ? "" : "s");
 
     fclose(fp);
 

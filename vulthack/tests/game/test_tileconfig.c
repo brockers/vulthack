@@ -85,6 +85,9 @@ static int count_bad(int first, int count, const char *what)
     return bad;
 }
 
+/* how many lines the configuration read last had that were not in order */
+static int last_errors;
+
 /* read a configuration from text; the caller frees the result with
  * free_tiles() while the counts of this configuration still hold */
 static struct gametiles *parse_text(const char *text)
@@ -100,7 +103,7 @@ static struct gametiles *parse_text(const char *text)
     fp = fopen(TEST_CONF, "r");
     if (!fp)
         return NULL;
-    vh_parse_tileconf(fp, &tiles);
+    last_errors = vh_parse_tileconf(fp, &tiles);
     fclose(fp);
     remove(TEST_CONF);
     return tiles;
@@ -116,7 +119,7 @@ static struct gametiles *parse_shipped(void)
     free(name);
     if (!fp)
         return NULL;
-    vh_parse_tileconf(fp, &tiles);
+    last_errors = vh_parse_tileconf(fp, &tiles);
     fclose(fp);
     return tiles;
 }
@@ -568,6 +571,193 @@ static void test_styles(void)
     restore(tiles);
 }
 
+
+/*****************************************************************************
+ * lines that are not in order
+ *****************************************************************************/
+
+/* the first line that parse_with() adds to its nine */
+#define FIRST_LINE 10
+
+static void test_shipped_has_no_errors(void)
+{
+    free_tiles(parse_shipped());
+    CHECK_INT(last_errors, 0);
+    CHECK_INT(vh_tileconf_error_line(), 0);
+}
+
+/* a line that is not in order is reported and left out; the lines before
+ * and after it count.  This used to end the game. */
+static void test_bad_lines_are_left_out(void)
+{
+    struct gametiles *tiles = parse_with(
+        "object.APPLE = \"t/apple.png\" 0 0\n"
+        "this is not a line\n"
+        "object.ORANGE = \"t/orange.png\" 0 0\n"
+        "object.PEAR = \"t/pear.png\" 0\n"          /* an offset is missing */
+        "nosuch.THING = \"t/thing.png\" 0 0\n"      /* no such type of tile */
+        "object.MELON => nosuch.THING\n"
+        "object.BANANA = t/banana.png 1 2\n"        /* no quotes */
+        "object.CARROT = \"t/carrot.png\" 1 2\n");
+
+    CHECK(tiles != NULL);
+    if (!tiles)
+        return;
+
+    CHECK_INT(last_errors, 5);
+    CHECK_INT(vh_tileconf_error_line(), FIRST_LINE + 1);
+
+    CHECK_STR(tiles[OBJECT_TO_VTILE(APPLE)].filename, "t/apple.png");
+    CHECK_STR(tiles[OBJECT_TO_VTILE(ORANGE)].filename, "t/orange.png");
+    CHECK_STR(tiles[OBJECT_TO_VTILE(CARROT)].filename, "t/carrot.png");
+    CHECK_INT(tiles[OBJECT_TO_VTILE(CARROT)].hs_x, 1);
+
+    /* what the bad lines were about has the default */
+    CHECK_PTR(tiles[OBJECT_TO_VTILE(PEAR)].filename, NULL);
+    CHECK_INT(tiles[OBJECT_TO_VTILE(PEAR)].ptr, OBJECT_TO_VTILE(STRANGE_OBJECT));
+    CHECK_PTR(tiles[OBJECT_TO_VTILE(MELON)].filename, NULL);
+    CHECK_INT(tiles[OBJECT_TO_VTILE(MELON)].ptr, OBJECT_TO_VTILE(STRANGE_OBJECT));
+    CHECK_PTR(tiles[OBJECT_TO_VTILE(BANANA)].filename, NULL);
+
+    /* the next file starts with a clean slate */
+    free_tiles(tiles);
+    tiles = parse_with("object.APPLE = \"t/apple.png\" 0 0\n");
+    CHECK_INT(last_errors, 0);
+    CHECK_INT(vh_tileconf_error_line(), 0);
+
+    restore(tiles);
+}
+
+/* the report names the line the mistake is on */
+static void test_error_line(void)
+{
+    struct gametiles *tiles;
+
+    /* noticed at the end of the line */
+    tiles = parse_with("\n# a comment\n\nobject.PEAR =\nobject.APPLE = \"t/a.png\" 0 0\n");
+    CHECK_INT(last_errors, 1);
+    CHECK_INT(vh_tileconf_error_line(), FIRST_LINE + 3);
+    free_tiles(tiles);
+
+    /* noticed in the middle of it */
+    tiles = parse_with("object.APPLE = \"t/a.png\" 0 0\nobject.PEAR = = =\n\n\n");
+    CHECK_INT(last_errors, 1);
+    CHECK_INT(vh_tileconf_error_line(), FIRST_LINE + 1);
+    free_tiles(tiles);
+
+    /* a line that goes on in the next: where it ends */
+    tiles = parse_with(
+        "WALLSTYLE(\"BRICK\") = (W1 W2 W1 W2) \\\n"
+        "                     (W2 W2 W1 NOPE)\n"
+        "object.APPLE = \"t/a.png\" 0 0\n");
+    CHECK_INT(last_errors, 1);
+    CHECK_INT(vh_tileconf_error_line(), FIRST_LINE + 1);
+    if (tiles)
+        CHECK_STR(tiles[OBJECT_TO_VTILE(APPLE)].filename, "t/a.png");
+    free_tiles(tiles);
+
+    /* the last line, without an end */
+    tiles = parse_with("object.APPLE = \"t/a.png\" 0 0\nobject.PEAR =");
+    CHECK(last_errors >= 1);
+    CHECK_INT(vh_tileconf_error_line(), FIRST_LINE + 1);
+    if (tiles)
+        CHECK_STR(tiles[OBJECT_TO_VTILE(APPLE)].filename, "t/a.png");
+
+    restore(tiles);
+}
+
+/* a style that is not in order is left out, and the game has something to
+ * draw with all the same */
+static void test_bad_styles(void)
+{
+    struct gametiles *tiles = parse_with(
+        "WALLSTYLE(\"BRICK\") = (W2 W2 W1 W1) (W1 W2 W1 W2)\n"
+        "WALLSTYLE(\"NOSUCH\") = (W1 W2 W1 W2) (W2 W2 W1 W1)\n"
+        "WALLSTYLE(\"ROUGH\") = (W2 W2 W9 W2) (W2 W2 W2 W2)\n"
+        "WALLSTYLE(\"DARK\") = (W2 W2 W2) (W2 W2 W2 W2)\n"
+        "EDGESTYLE(\"NOSUCH\") = (E1 E1 E1 E1 E1 E1 E1 E1 E1 E1 E1 E1)\n"
+        "EDGESTYLE(\"COBBLESTONE\") = (E1 E1 E1 E1 E1 E9 E1 E1 E1 E1 E1 E1)\n"
+        "FLOORSTYLE(\"COBBLESTONE\") = (2 1 (F2 F1))\n"
+        "FLOORSTYLE(\"NOSUCH\") = (1 1 (F1))\n"
+        "FLOORSTYLE(\"ROUGH\") = (2 2 (F1 F2))\n"         /* a row short */
+        "FLOORSTYLE(\"CERAMIC\") = (2 1 (F1))\n"          /* a tile short */
+        "FLOORSTYLE(\"LAVA\") = (1 1 (F9))\n"             /* no such tile */
+        "FLOORSTYLE(\"WATER\") = (2 1 (F1 F9))\n"
+        "FLOORSTYLE(\"ICE\") = (0 0 (F1))\n"
+        "FLOORSTYLE(\"MARBLE\") = (1 1 (F1))\n"
+        "FLOORSTYLE(\"MARBLE\") = (1 2 (F2) (F1))\n"      /* given twice */
+        "object.APPLE = \"t/apple.png\" 0 0\n");
+    int i;
+
+    CHECK(tiles != NULL);
+    if (!tiles)
+        return;
+
+    CHECK_INT(last_errors, 11);
+    CHECK_INT(vh_tileconf_error_line(), FIRST_LINE + 1);
+    CHECK_STR(tiles[OBJECT_TO_VTILE(APPLE)].filename, "t/apple.png");
+
+    /* the good ones are as written */
+    CHECK_INT(walls_full[V_WALL_BRICK].west, WALTILEOFFSET + 1);
+    CHECK_INT(walls_full[V_WALL_BRICK].south, WALTILEOFFSET + 0);
+    CHECK_INT(walls_half[V_WALL_BRICK].north, WALTILEOFFSET + 1);
+    CHECK_INT(floorstyles[V_FLOOR_COBBLESTONE].x, 2);
+    CHECK_INT(floorstyles[V_FLOOR_COBBLESTONE].array[0], FLOTILEOFFSET + 1);
+    CHECK_INT(floorstyles[V_FLOOR_MARBLE].x, 1);
+    CHECK_INT(floorstyles[V_FLOOR_MARBLE].y, 2);
+    CHECK_INT(floorstyles[V_FLOOR_MARBLE].array[0], FLOTILEOFFSET + 1);
+    CHECK_INT(floorstyles[V_FLOOR_MARBLE].array[1], FLOTILEOFFSET + 0);
+
+    /* a wall or edge style that was left out is the first tile of its
+     * kind all round, none of it half written */
+    CHECK_INT(walls_full[V_WALL_ROUGH].west, WALTILEOFFSET);
+    CHECK_INT(walls_full[V_WALL_ROUGH].north, WALTILEOFFSET);
+    CHECK_INT(walls_half[V_WALL_ROUGH].east, WALTILEOFFSET);
+    CHECK_INT(walls_full[V_WALL_DARK].west, WALTILEOFFSET);
+    for (i = 0; i < 12; i++)
+        CHECK_INT(flooredges[V_FLOOR_EDGE_COBBLESTONE].dir[i], EDGETILEOFFSET);
+
+    /* every floor style can be drawn with: the map divides by its size,
+     * and a carpet asks for one of sixteen pieces */
+    for (i = 0; i < V_FLOOR_STYLE_MAX; i++)
+    {
+        CHECK(floorstyles[i].x >= 1);
+        CHECK(floorstyles[i].y >= 1);
+        CHECK(floorstyles[i].array != NULL);
+    }
+    CHECK_INT(floorstyles[V_FLOOR_ROUGH].x, 1);
+    CHECK_INT(floorstyles[V_FLOOR_ROUGH].y, 1);
+    CHECK_INT(floorstyles[V_FLOOR_ROUGH].array[0], FLOTILEOFFSET);
+    CHECK_INT(floorstyles[V_FLOOR_LAVA].array[0], FLOTILEOFFSET);
+    CHECK_INT(floorstyles[V_FLOOR_ICE].array[0], FLOTILEOFFSET);
+    /* one that the file does not mention at all */
+    CHECK_INT(floorstyles[V_FLOOR_CARPET].array[0], FLOTILEOFFSET);
+    CHECK_INT(floorstyles[V_FLOOR_CARPET].array[15], FLOTILEOFFSET);
+
+    restore(tiles);
+}
+
+/* nothing of one file's styles is left in the next */
+static void test_styles_start_again(void)
+{
+    struct gametiles *tiles = parse_with(
+        "WALLSTYLE(\"ROUGH\") = (W2 W2 W2 W2) (W2 W2 W2 W2)\n"
+        "FLOORSTYLE(\"ROUGH\") = (2 1 (F2 F2))\n");
+
+    CHECK_INT(last_errors, 0);
+    CHECK_INT(walls_full[V_WALL_ROUGH].west, WALTILEOFFSET + 1);
+    CHECK_INT(floorstyles[V_FLOOR_ROUGH].x, 2);
+    free_tiles(tiles);
+
+    tiles = parse_with("object.APPLE = \"t/apple.png\" 0 0\n");
+    CHECK_INT(last_errors, 0);
+    CHECK_INT(walls_full[V_WALL_ROUGH].west, WALTILEOFFSET);
+    CHECK_INT(floorstyles[V_FLOOR_ROUGH].x, 1);
+    CHECK_INT(floorstyles[V_FLOOR_ROUGH].array[0], FLOTILEOFFSET);
+
+    restore(tiles);
+}
+
 int main(int argc, char **argv)
 {
     vgame_start(argc, argv);
@@ -587,6 +777,11 @@ int main(int argc, char **argv)
     RUN(test_redirection_chains);
     RUN(test_names);
     RUN(test_styles);
+    RUN(test_shipped_has_no_errors);
+    RUN(test_bad_lines_are_left_out);
+    RUN(test_error_line);
+    RUN(test_bad_styles);
+    RUN(test_styles_start_again);
 
     /* the shipped configuration is in place again and whole */
     RUN(test_shipped_styles);

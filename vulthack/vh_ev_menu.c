@@ -264,13 +264,12 @@ int vh_eventh_menu(struct window* handler, struct window* target,
 
             case VH_MENU_SEARCH:
                 str_to_find[0] = '\0';
-                if (vh_get_input(-1, -1, "What are you looking for?", str_to_find,
-                                 sizeof(str_to_find)) != -1)
-                {
-                    winelem = vh_find_caption(handler, str_to_find, 1);
-                    if (winelem)
-                        vh_scrollto(handler, V_SCROLL_PIXEL_ABS, winelem->y);
-                }
+                /* Escape leaves the menu where it is */
+                if (vh_menu_search(handler,
+                                   vh_get_input(-1, -1, "What are you looking for?",
+                                                str_to_find, sizeof(str_to_find)),
+                                   str_to_find, 1, &winelem) && winelem)
+                    vh_scrollto(handler, V_SCROLL_PIXEL_ABS, winelem->y);
                 handler->need_redraw = 1;
                 return V_EVENT_HANDLED_REDRAW;
 

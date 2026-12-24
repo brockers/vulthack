@@ -698,6 +698,24 @@ struct window *vh_find_caption(struct window *menu, const char *text,
 }
 
 
+/* The player was asked what to look for in a menu.  answered says whether
+ * the question was answered (Enter) or dismissed (Escape); text is what
+ * was typed until then.  Returns whether to search at all, and in *found
+ * the entry to go to, NULL if there is none.  A dismissed question
+ * searches for nothing, whatever was typed. */
+int vh_menu_search(struct window *menu, int answered, const char *text,
+                   int scrollable_only, struct window **found)
+{
+    *found = NULL;
+
+    if (!answered)
+        return 0;
+
+    *found = vh_find_caption(menu, text, scrollable_only);
+    return 1;
+}
+
+
 /* A click on a scrollbar at the height mouse_y.  The bar's track runs from
  * top to bottom, between the two buttons; its indicator is indicator_h
  * tall and stands at scrollpos (0 to VH_SCROLLPOS_MAX).  For a click

@@ -69,6 +69,7 @@ scenario.
     refute TEXT      check: no message so far has TEXT in it
     hero X Y         check: the hero is on this square (wizard mode)
     saved            check: there is a saved game
+    homefile PATH    check: PATH in the player's home directory is a PNG file
     exit [STATUS]    check: the game ends, with this exit status (default 0)
 
     level NAME       play on data/NAME.lua (wizard mode)

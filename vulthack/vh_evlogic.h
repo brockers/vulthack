@@ -152,6 +152,8 @@ extern void vh_select_option(struct window *menu, struct window *target, int cou
 extern int vh_select_many(struct window *menu, int item_type, int cmd);
 extern struct window *vh_find_caption(struct window *menu, const char *text,
                                       int scrollable_only);
+extern int vh_menu_search(struct window *menu, int answered, const char *text,
+                          int scrollable_only, struct window **found);
 
 /* where a click on a scrollbar landed */
 enum vh_scrollbar_part {

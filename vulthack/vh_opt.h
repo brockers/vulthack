@@ -36,6 +36,8 @@ struct vh_optstruct {
     int debug;
     char macro[6][10];
     double wall_opacity;
+    /* where screenshots go; empty for the usual place (vh_screenshot_dir) */
+    char screenshot_dir[1024];
 };
 
 
@@ -97,6 +99,8 @@ extern int vh_iface_opt_id(int index);
 extern int vh_iface_opt_label(int id, char *buf, size_t size);
 extern int vh_iface_opt_set_text(int id, const char *text);
 extern void vh_write_main_config(FILE * fp);
+extern char * vh_screenshot_dir(void);
+extern char * vh_screenshot_file(const char *dir);
 extern void vh_event_sound_add(int soundtype, const char *pattern, const char *filename);
 extern const vh_event_sound * vh_event_sound_find(const char *str);
 extern void vh_event_sounds_clear(void);
@@ -114,5 +118,7 @@ extern int vh_parse_sound_line(const char *line, char *pattern, size_t patsize,
 extern void vh_read_options(void);
 extern int vh_iface_opts(void);
 extern void vh_write_userconfig(void);
+extern void vh_player_files_begin(void);
+extern void vh_player_files_end(void);
 
 #endif

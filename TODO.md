@@ -129,10 +129,9 @@ game linked in.
   styles name tiles of the right kind; a configuration is read as written
   (names, offsets, redirections, defaults, a redirection to the first
   tile of a type, chains, the three kinds of style), and reading the file
-  twice gives the same result.  Not covered: syntax errors and styles
-  that name unknown tiles, because the parser ends the program on them
-  (`yyerror` calls `exit`); having it report the error and keep the
-  previous tiles would make that testable and kinder.
+  twice gives the same result.  A line that is not in order is reported with its
+  number and left out, and reading goes on (it used to end the game);
+  styles that are missing or wrong get something that can be drawn.
 - `#wizloaddes` with a file that does not load makes the core read outside
   the map (`get_level_extends` in `mkmaze.c`, index 80 of 80, reported by
   UBSan): it finishes a level that has nothing on it.  Wizard mode only;
@@ -152,9 +151,6 @@ line in the log when there is none (`vh_oom`, through
   each checks for NULL and has something to fall back on (the list of
   screen areas to redraw, the columns of a menu, the map's layers, the
   alpha kept during a blit, the rows of a PNG).
-- Left alone: the search in a menu ("What are you looking for?") still
-  searches for what was typed when the question is cancelled with
-  Escape.
 
 ### Smaller things left over from step 1
 
@@ -170,9 +166,8 @@ the same way (`vh_iface_opt_label`, `vh_iface_opt_set_text`).
 - `vh_iface_opts` in `vh_opt.c` still mixes switching an option with
   what follows from it (starting sound, redrawing the map); the switching
   could be a function of its own.
-- Saving a screenshot writes into the game's own directory, which a
-  player cannot write to in an installed game; it now says so instead of
-  crashing, but it should write somewhere the player owns.
+- The interface options menu has no line for `screenshot_dir`; it is
+  set in `vulthack.conf` only.
 
 ### The scripted run (`make smoke`)
 

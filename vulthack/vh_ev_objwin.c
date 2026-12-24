@@ -335,10 +335,12 @@ int vh_eventh_objwin(struct window* handler, struct window* target,
 
                 case VH_MENU_SEARCH:
                     str_to_find[0] = '\0';
-                    if (vh_get_input(-1, -1, "What are you looking for?", str_to_find,
-                                     sizeof(str_to_find)) != -1)
+                    /* Escape leaves the list as it is */
+                    if (vh_menu_search(handler,
+                                       vh_get_input(-1, -1, "What are you looking for?",
+                                                    str_to_find, sizeof(str_to_find)),
+                                       str_to_find, 0, &winelem))
                     {
-                        winelem = vh_find_caption(handler, str_to_find, 0);
                         if (winelem)
                             vh_update_invscroll(handler, vh_objwin_column(handler, winelem));
 

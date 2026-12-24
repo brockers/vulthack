@@ -23,7 +23,11 @@ int vh_get_tiletype_from_name(char* name);
 
 int vh_get_tile_index(int type, char * name, int allow_expand);
 
-void vh_parse_tileconf(FILE *fp, struct gametiles **gt_ptr);
+/* returns the number of lines that were not in order and were left out */
+int vh_parse_tileconf(FILE *fp, struct gametiles **gt_ptr);
+
+/* the line of the first of them in the file read last, 0 if there was none */
+int vh_tileconf_error_line(void);
 
 extern void yyerror(const char *str);
 extern int yyparse();

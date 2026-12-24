@@ -35,10 +35,22 @@ NetHack's own keys work as well.
 The movement keys are turned to suit the tilted map, so that a key moves
 the hero the way it points on the screen.
 "Disable key rotation" in the interface options turns that off.
+.PP
+Print Screen or F12 saves a picture of the game as
+.IR vulthack-000.png ,
+.I vulthack-001.png
+and so on, in
+.I ~/Pictures
+if there is such a directory and else with the player's interface options.
+.B screenshot_dir
+in
+.I vulthack.conf
+names another directory: a full path, or a directory in the home directory.
 .SH FILES
 .TP
 .I ~/.config/vulthack/vulthack.conf
-A player's interface options: window size, full screen, sound, macros.
+A player's interface options: window size, full screen, sound, macros,
+the directory for screenshots.
 The interface options menu in the game writes this file.
 If
 .B XDG_CONFIG_HOME

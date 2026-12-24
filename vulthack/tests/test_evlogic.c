@@ -890,6 +890,49 @@ static void test_find_caption(void)
 }
 
 
+/* "What are you looking for?": Enter searches, Escape does not, whatever
+ * had been typed by then */
+static void test_menu_search(void)
+{
+    struct window *menu = fresh();
+    struct window *title = child(menu, V_WINTYPE_TEXT, 0);
+    struct window *a = child(menu, V_WINTYPE_OPTION, 'a');
+    struct window *b = child(menu, V_WINTYPE_OPTION, 'b');
+    struct window *found;
+    char t[] = "Pick a sword", ca[] = "long sword", cb[] = "short sword";
+
+    title->caption = t;
+    a->caption = ca;
+    b->caption = cb;
+    a->scrollable = b->scrollable = 1;
+
+    found = title;
+    CHECK_INT(vh_menu_search(menu, 1, "short", 1, &found), 1);
+    CHECK_PTR(found, b);
+
+    /* searched, and nothing of the kind is there */
+    found = title;
+    CHECK_INT(vh_menu_search(menu, 1, "axe", 1, &found), 1);
+    CHECK_PTR(found, NULL);
+
+    /* a list of items has no title that the search passes by */
+    CHECK_INT(vh_menu_search(menu, 1, "sword", 0, &found), 1);
+    CHECK_PTR(found, title);
+
+    /* dismissed with something typed */
+    found = title;
+    CHECK_INT(vh_menu_search(menu, 0, "short", 1, &found), 0);
+    CHECK_PTR(found, NULL);
+    /* and with nothing typed, which would find the first entry */
+    found = title;
+    CHECK_INT(vh_menu_search(menu, 0, "", 1, &found), 0);
+    CHECK_PTR(found, NULL);
+
+    title->caption = a->caption = b->caption = NULL;
+    done();
+}
+
+
 /* a track from 100 to 300 with an indicator of 20: it moves over 180 */
 static void test_scrollbar_click(void)
 {
@@ -1501,6 +1544,7 @@ int main(void)
     RUN(test_select_many);
     RUN(test_long_texts);
     RUN(test_find_caption);
+    RUN(test_menu_search);
     RUN(test_scrollbar_click);
     RUN(test_menu_scroll_lines);
     RUN(test_menu_scroll_pages);

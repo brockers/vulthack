@@ -240,18 +240,60 @@ static void init_explnames();
 
 /* parse the configuration file and prepare the data arrays needed by the rest of vulthack 
  * This function is the only one that should be called from outside */
-void vh_parse_tileconf(FILE *fp, struct gametiles **gt_ptr)
+/* a floor decoration names its piece of a style in four bits */
+#define V_FLOOR_DEFAULT_PIECES 16
+
+/* how many lines of the file being read were not in order, and the first */
+static int tileconf_errors, tileconf_error_line;
+
+extern int vh_tileconf_pending_eol;
+
+
+/* The parser and the functions below report a line that is not in order
+ * here.  The line is left out and reading goes on: a mistake in one line
+ * costs that tile or style, not the game. */
+void yyerror(const char *str)
+{
+    if (!tileconf_errors)
+        tileconf_error_line = line_number;
+    tileconf_errors++;
+
+    fprintf(stderr, "vulthack_tiles.conf, line %d: %s\n", line_number, str);
+    vh_write_log(V_LOG_ERROR, NULL, 0, "Tile config: line %d: %s\n", line_number, str);
+}
+
+
+int vh_tileconf_error_line(void)
+{
+    return tileconf_error_line;
+}
+
+
+int vh_parse_tileconf(FILE *fp, struct gametiles **gt_ptr)
 {
     int i, j, tilenum, loadnum;
     int typeoffset[NUM_TILETYPES];
     vh_tile *tile;
     char messagebuf[512];
     struct gametiles * gametiles;
+    char floor_defaulted[V_FLOOR_STYLE_MAX];
 
     /* init the names for all types of tiles except walls, floors and edges, where the names are dynamic */
     init_objnames(); /* init TT_OBJECT and TT_OBJICON */
     init_monnames(); /* init TT_MONSTER, TT_STATUE and TT_FIGURINE */
     init_explnames();/* TT_EXPL */
+
+    /* nothing is kept from a file read earlier */
+    tileconf_errors = 0;
+    tileconf_error_line = 0;
+    memset(tmp_wallstyles, 0, sizeof(tmp_wallstyles));
+    memset(tmp_flooredges, 0, sizeof(tmp_flooredges));
+    for (i = 0; i < V_FLOOR_STYLE_MAX; i++)
+    {
+        free(floorstyles[i].array);
+        floorstyles[i].array = NULL;
+        floorstyles[i].x = floorstyles[i].y = 0;
+    }
 
     vh_typecount[TT_MISC] = MISCTILECOUNT;
     tilenames[TT_MISC] = miscnames;
@@ -273,8 +315,24 @@ void vh_parse_tileconf(FILE *fp, struct gametiles **gt_ptr)
     /* tell the lexer about the input file and start the parser; the file
      * may be read more than once, and errors name the line */
     line_number = 1;
+    vh_tileconf_pending_eol = 0;
     yyrestart(fp);
     yyparse();
+
+    /* a floor style that the file does not give, or gives wrongly, is one
+     * tile: the first floor tile.  The map divides by a style's size. */
+    for (i = 0; i < V_FLOOR_STYLE_MAX; i++)
+        if (!floorstyles[i].array)
+        {
+            vh_write_log(V_LOG_NOTE, NULL, 0, "Tile config: no floor style %s, using the first floor tile\n",
+                               floorstylenames[i]);
+            /* room for every piece a carpet or mural may be asked for */
+            floorstyles[i].x = floorstyles[i].y = 1;
+            floorstyles[i].array = vh_xcalloc(V_FLOOR_DEFAULT_PIECES, sizeof(int));
+            floor_defaulted[i] = 1;
+        }
+        else
+            floor_defaulted[i] = 0;
 
     /* the config has now been read and we know how many tiles of each type
      * there are, so offsets into the final tile array can be computed */
@@ -447,8 +505,15 @@ void vh_parse_tileconf(FILE *fp, struct gametiles **gt_ptr)
 
 
     for (i = 0; i < V_FLOOR_STYLE_MAX; i++)
-        for (j = 0; j < (floorstyles[i].x * floorstyles[i].y); j++)
+    {
+        int pieces = floor_defaulted[i] ? V_FLOOR_DEFAULT_PIECES
+                                        : floorstyles[i].x * floorstyles[i].y;
+
+        for (j = 0; j < pieces; j++)
             floorstyles[i].array[j] = floorstyles[i].array[j] + typeoffset[TT_FLOOR];
+    }
+
+    return tileconf_errors;
 }
 
 
@@ -506,8 +571,11 @@ int vh_get_tile_index(int type, char * name, int allow_expand)
 {
     int i, index;
 
-    if (type >= NUM_TILETYPES)
+    if (type < 0 || type >= NUM_TILETYPES)
+    {
         yyerror("invalid tile type");
+        return -1;
+    }
 
     index = -1;
     for (i = 0; i < vh_typecount[type]; i++)
@@ -539,8 +607,13 @@ int vh_get_tile_index(int type, char * name, int allow_expand)
 
 void vh_add_tile(int tiletype, char *tilename, char *filename, int xoffset, int yoffset)
 {
-    int tilenum = vh_get_tile_index(tiletype, tilename, 1);
+    int tilenum;
 
+    /* an unknown type of tile has been reported */
+    if (tiletype < 0)
+        return;
+
+    tilenum = vh_get_tile_index(tiletype, tilename, 1);
     if (tilenum == -1)
         return;
 
@@ -556,6 +629,10 @@ void vh_add_tile(int tiletype, char *tilename, char *filename, int xoffset, int 
 void vh_redirect_tile(int tiletype, char *tilename, int redir_tiletype, char *redir_tilename)
 {
     int src, dst;
+
+    /* an unknown type of tile has been reported */
+    if (tiletype < 0 || redir_tiletype < 0)
+        return;
 
     dst = vh_get_tile_index(redir_tiletype, redir_tilename, 1);
     if (dst == -1)
@@ -588,20 +665,26 @@ void vh_redirect_tile(int tiletype, char *tilename, int redir_tiletype, char *re
 void vh_setup_wallstyle(int style_id, char * full_w, char * full_n, char * full_s, char * full_e,
                                    char * half_w, char * half_n, char * half_s, char * half_e)
 {
+    char *names[8] = { full_w, full_n, full_s, full_e, half_w, half_n, half_s, half_e };
+    int tiles[8];
     int i;
 
-    tmp_wallstyles[style_id][0] = vh_get_tile_index(TT_WALL, full_w, 0);
-    tmp_wallstyles[style_id][1] = vh_get_tile_index(TT_WALL, full_n, 0);
-    tmp_wallstyles[style_id][2] = vh_get_tile_index(TT_WALL, full_s, 0);
-    tmp_wallstyles[style_id][3] = vh_get_tile_index(TT_WALL, full_e, 0);
-    tmp_wallstyles[style_id][4] = vh_get_tile_index(TT_WALL, half_w, 0);
-    tmp_wallstyles[style_id][5] = vh_get_tile_index(TT_WALL, half_n, 0);
-    tmp_wallstyles[style_id][6] = vh_get_tile_index(TT_WALL, half_s, 0);
-    tmp_wallstyles[style_id][7] = vh_get_tile_index(TT_WALL, half_e, 0);
+    /* an unknown style has been reported */
+    if (style_id < 0)
+        return;
 
     for (i = 0; i < 8; i++)
-        if (tmp_wallstyles[style_id][i] == -1)
+    {
+        tiles[i] = vh_get_tile_index(TT_WALL, names[i], 0);
+        if (tiles[i] == -1)
+        {
+            /* the style stays as it was */
             yyerror("all given walltiles must be defined");
+            return;
+        }
+    }
+
+    memcpy(tmp_wallstyles[style_id], tiles, sizeof(tiles));
 }
 
 
@@ -609,29 +692,35 @@ void vh_setup_edgestyle(int style_id, char *edge01, char *edge02, char *edge03, 
                                    char *edge05, char *edge06, char *edge07, char *edge08,
                                    char *edge09, char *edge10, char *edge11, char *edge12)
 {
+    char *names[12] = { edge01, edge02, edge03, edge04, edge05, edge06,
+                        edge07, edge08, edge09, edge10, edge11, edge12 };
+    int tiles[12];
     int i;
 
-    tmp_flooredges[style_id][0] = vh_get_tile_index(TT_EDGE, edge01, 0);
-    tmp_flooredges[style_id][1] = vh_get_tile_index(TT_EDGE, edge02, 0);
-    tmp_flooredges[style_id][2] = vh_get_tile_index(TT_EDGE, edge03, 0);
-    tmp_flooredges[style_id][3] = vh_get_tile_index(TT_EDGE, edge04, 0);
-    tmp_flooredges[style_id][4] = vh_get_tile_index(TT_EDGE, edge05, 0);
-    tmp_flooredges[style_id][5] = vh_get_tile_index(TT_EDGE, edge06, 0);
-    tmp_flooredges[style_id][6] = vh_get_tile_index(TT_EDGE, edge07, 0);
-    tmp_flooredges[style_id][7] = vh_get_tile_index(TT_EDGE, edge08, 0);
-    tmp_flooredges[style_id][8] = vh_get_tile_index(TT_EDGE, edge09, 0);
-    tmp_flooredges[style_id][9] = vh_get_tile_index(TT_EDGE, edge10, 0);
-    tmp_flooredges[style_id][10] = vh_get_tile_index(TT_EDGE, edge11, 0);
-    tmp_flooredges[style_id][11] = vh_get_tile_index(TT_EDGE, edge12, 0);
+    /* an unknown style has been reported */
+    if (style_id < 0)
+        return;
 
     for (i = 0; i < 12; i++)
-        if (tmp_flooredges[style_id][i] == -1)
+    {
+        tiles[i] = vh_get_tile_index(TT_EDGE, names[i], 0);
+        if (tiles[i] == -1)
+        {
+            /* the style stays as it was */
             yyerror("all given edge tiles must be defined");
+            return;
+        }
+    }
+
+    memcpy(tmp_flooredges[style_id], tiles, sizeof(tiles));
 }
 
 
 void vh_setup_floorstyle(int style_id, int x, int y, int *tilearray)
 {
+    /* given twice: the later one counts */
+    free(floorstyles[style_id].array);
+
     floorstyles[style_id].x = x;
     floorstyles[style_id].y = y;
     floorstyles[style_id].array = tilearray;

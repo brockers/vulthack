@@ -1,0 +1,29 @@
+# The screenshot key writes a picture where the player can write.
+#
+# Where it goes and what it is called is unit tested (test_optparse.c);
+# this is the key itself, the real screen and a real file.  The test's home
+# directory has no Pictures, so the picture goes with the config files.
+start -D
+begin
+
+key F12
+sleep 1
+homefile .config/vulthack/vulthack-000.png
+shot saved
+# the box that says where it went
+key Return
+sleep 1
+
+# the next one does not write over the first
+key F12
+sleep 1
+homefile .config/vulthack/vulthack-001.png
+key Return
+sleep 1
+
+# the game carries on
+key s
+key S
+sleep 1
+key y
+exit

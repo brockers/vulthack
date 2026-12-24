@@ -8,6 +8,7 @@
 
 #include "vtest.h"
 #include "vh_opt.h"
+#include "vh_util.h"
 
 /* run text through the config reader as if it were a file */
 static void read_conf(const char *text)
@@ -498,9 +499,12 @@ static void test_write_round_trip(void)
     strcpy(vh_opts.macro[3], "123456789");
     strcpy(vh_opts.macro[4], "i");
     strcpy(vh_opts.macro[5], "Z a .");
+    strcpy(vh_opts.screenshot_dir, "/home/me/My Pictures/NetHack");
     want = vh_opts;
 
     write_and_read();
+
+    CHECK_STR(vh_opts.screenshot_dir, "/home/me/My Pictures/NetHack");
 
     CHECK_INT(vh_opts.width, want.width);
     CHECK_INT(vh_opts.height, want.height);
@@ -535,6 +539,9 @@ static int same_options(const struct vh_optstruct *a, const struct vh_optstruct 
     for (i = 0; i < 6; i++)
         if (strcmp(a->macro[i], b->macro[i]))
             return 0;
+
+    if (strcmp(a->screenshot_dir, b->screenshot_dir))
+        return 0;
 
     return a->recenter == b->recenter && a->play_music == b->play_music &&
            a->play_effects == b->play_effects && a->wall_style == b->wall_style &&
@@ -989,6 +996,191 @@ static void test_iface_opt_macros(void)
     CHECK_STR(vh_opts.macro[0], "#pray");
 }
 
+
+/* ---- screenshots ---- */
+
+static void test_screenshot_dir_option(void)
+{
+    char line[1400];
+
+    vh_opts_set_defaults();
+    CHECK_STR(vh_opts.screenshot_dir, "");
+
+    read_conf("screenshot_dir=/home/me/shots\n");
+    CHECK_STR(vh_opts.screenshot_dir, "/home/me/shots");
+
+    /* spaces around it go, spaces in it stay */
+    read_conf("screenshot_dir =   ~/My Pictures/NetHack  \r\n");
+    CHECK_STR(vh_opts.screenshot_dir, "~/My Pictures/NetHack");
+
+    /* the player's file can put it back to the usual place */
+    read_conf("screenshot_dir=\n");
+    CHECK_STR(vh_opts.screenshot_dir, "");
+
+    /* a name that is longer than a line may be is cut off, not run over */
+    strcpy(line, "screenshot_dir=/");
+    memset(line + 16, 'd', 1300);
+    strcpy(line + 1316, "\n");
+    read_conf(line);
+    CHECK(strlen(vh_opts.screenshot_dir) < sizeof(vh_opts.screenshot_dir));
+    CHECK_INT(vh_opts.screenshot_dir[0], '/');
+}
+
+
+/* the file the game ships with leaves the usual place in force */
+static void test_screenshot_dir_shipped(void)
+{
+    FILE *fp = fopen("../gamedata/config/vulthack.conf", "r");
+
+    CHECK(fp != NULL);
+    if (!fp)
+        return;
+
+    vh_opts_set_defaults();
+    strcpy(vh_opts.screenshot_dir, "/somewhere");
+    vh_read_main_config(fp);
+    fclose(fp);
+
+    CHECK_STR(vh_opts.screenshot_dir, "");
+    CHECK_INT(vh_opts.width, 1280);
+}
+
+
+#ifndef WIN32
+static void check_shot_dir(const char *option, const char *want)
+{
+    char *dir;
+
+    vh_strlcpy(vh_opts.screenshot_dir, option, sizeof(vh_opts.screenshot_dir));
+    dir = vh_screenshot_dir();
+    CHECK_STR(dir, want);
+    free(dir);
+}
+
+
+static void test_screenshot_dir(void)
+{
+    char home[] = "/tmp/vh-test-shots-XXXXXX";
+    char want[256], path[256];
+    FILE *fp;
+
+    if (!mkdtemp(home))
+    {
+        perror("mkdtemp");
+        exit(2);
+    }
+    setenv("HOME", home, 1);
+    unsetenv("XDG_CONFIG_HOME");
+    vh_opts_set_defaults();
+
+    /* no option and no ~/Pictures: with the player's config files */
+    snprintf(want, sizeof want, "%s/.config/vulthack/", home);
+    check_shot_dir("", want);
+
+    /* something called Pictures that is not a directory */
+    snprintf(path, sizeof path, "%s/Pictures", home);
+    fp = fopen(path, "w");
+    if (fp)
+        fclose(fp);
+    check_shot_dir("", want);
+    unlink(path);
+
+    /* ~/Pictures */
+    mkdir(path, 0700);
+    check_shot_dir("", path);
+
+    /* the option wins: an absolute path as it is, which need not exist */
+    check_shot_dir("/srv/shots", "/srv/shots");
+    check_shot_dir("/srv/My Shots/", "/srv/My Shots/");
+
+    /* anything else is in the home directory */
+    snprintf(want, sizeof want, "%s/shots", home);
+    check_shot_dir("~/shots", want);
+    check_shot_dir("shots", want);
+    check_shot_dir("~//shots", want);
+    snprintf(want, sizeof want, "%s/", home);
+    check_shot_dir("~", want);
+    check_shot_dir("~/", want);
+    /* another user's home is not looked up: a directory of that name */
+    snprintf(want, sizeof want, "%s/~other/shots", home);
+    check_shot_dir("~other/shots", want);
+
+    /* no home directory: from where the game runs */
+    unsetenv("HOME");
+    check_shot_dir("shots", "./shots");
+    setenv("HOME", home, 1);
+
+    rmdir(path);
+    rmdir(home);
+    vh_opts_set_defaults();
+}
+
+
+static void test_screenshot_file(void)
+{
+    char dir[] = "/tmp/vh-test-shotfiles-XXXXXX";
+    char path[256], want[256];
+    char *name;
+    FILE *fp;
+    int i;
+
+    if (!mkdtemp(dir))
+    {
+        perror("mkdtemp");
+        exit(2);
+    }
+
+    /* the first */
+    snprintf(want, sizeof want, "%s/vulthack-000.png", dir);
+    name = vh_screenshot_file(dir);
+    CHECK_STR(name ? name : "(none)", want);
+    free(name);
+
+    /* a name that is taken is passed by, and nothing is written over */
+    for (i = 0; i < 3; i++)
+    {
+        snprintf(path, sizeof path, "%s/vulthack-%03d.png", dir, i);
+        fp = fopen(path, "w");
+        if (fp)
+            fclose(fp);
+    }
+    snprintf(want, sizeof want, "%s/vulthack-003.png", dir);
+    name = vh_screenshot_file(dir);
+    CHECK_STR(name ? name : "(none)", want);
+    free(name);
+
+    /* one that was deleted is used again */
+    snprintf(path, sizeof path, "%s/vulthack-001.png", dir);
+    unlink(path);
+    name = vh_screenshot_file(dir);
+    CHECK_STR(name ? name : "(none)", path);
+    free(name);
+
+    /* a directory given with its separator */
+    snprintf(want, sizeof want, "%s/", dir);
+    name = vh_screenshot_file(want);
+    CHECK_STR(name ? name : "(none)", path);
+    free(name);
+
+    /* all thousand are taken */
+    for (i = 0; i < 1000; i++)
+    {
+        snprintf(path, sizeof path, "%s/vulthack-%03d.png", dir, i);
+        fp = fopen(path, "w");
+        if (fp)
+            fclose(fp);
+    }
+    CHECK_PTR(vh_screenshot_file(dir), NULL);
+
+    for (i = 0; i < 1000; i++)
+    {
+        snprintf(path, sizeof path, "%s/vulthack-%03d.png", dir, i);
+        unlink(path);
+    }
+    rmdir(dir);
+}
+#endif
+
 int main(void)
 {
     RUN(test_defaults);
@@ -1015,7 +1207,11 @@ int main(void)
     RUN(test_iface_opt_ids);
     RUN(test_iface_opt_set_text);
     RUN(test_iface_opt_macros);
+    RUN(test_screenshot_dir_option);
+    RUN(test_screenshot_dir_shipped);
 #ifndef WIN32
+    RUN(test_screenshot_dir);
+    RUN(test_screenshot_file);
     RUN(test_userdir);
     RUN(test_make_dirs);
 #endif

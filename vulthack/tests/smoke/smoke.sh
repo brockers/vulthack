@@ -294,6 +294,10 @@ run_scenario() {
                 fi ;;
             saved)  # saved: there must be a saved game
                 ls "$gamedir"/save/* >/dev/null 2>&1 || fail "no saved game" ;;
+            homefile)  # homefile PATH: a PNG file in the test's home directory
+                if [ "$(head -c 4 "$home/$1" 2>/dev/null | tr -d '\211\r\n')" != PNG ]; then
+                    fail "no picture $1 in the home directory"
+                fi ;;
             exit)   # exit [STATUS]: the game must end, with this status
                 i=0
                 while game_running; do
