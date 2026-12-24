@@ -15,6 +15,9 @@
 #   SMOKE_BUILDONLY  1 to build and install the copy and stop there (the
 #                    tests in ../game use it)
 #   SMOKE_DISPLAY    X display number to use (default: 97)
+#   SMOKE_SHOW       1 to watch: the display is a window on your desktop
+#                    (Xephyr) instead of an invisible one (Xvfb).  Keep
+#                    your own pointer out of that window while it runs.
 #
 # See README beside this file.
 
@@ -41,11 +44,15 @@ log=$gamedir/vulthack_log.txt
 
 missing=
 tools="cc make bison flex pkg-config tar"
-[ "${SMOKE_BUILDONLY:-0}" = 1 ] || tools="Xvfb xdotool $tools"
+xserver=Xvfb
+[ "${SMOKE_SHOW:-0}" = 1 ] && xserver=Xephyr
+[ "${SMOKE_BUILDONLY:-0}" = 1 ] || tools="$xserver xdotool $tools"
 for tool in $tools; do
     command -v $tool >/dev/null 2>&1 || missing="$missing $tool"
 done
 [ -z "$missing" ] || die "missing tools:$missing (see README.md)"
+pkg-config --exists sdl3 sdl3-ttf sdl3-mixer ||
+    die "the SDL 3 development files are not installed here (sdl3, sdl3-ttf, sdl3-mixer): run this in the build container"
 
 # ---------------------------------------------------------------- build
 
@@ -100,7 +107,13 @@ cp "$here"/data/*.lua "$gamedir/" || die "cannot install the test data"
 # ---------------------------------------------------------------- display
 
 game_pid=
-Xvfb :$disp -screen 0 1280x900x24 -nolisten tcp >"$work/xvfb.log" 2>&1 &
+if [ $xserver = Xephyr ]; then
+    # a window on the desktop this was started from
+    Xephyr :$disp -screen 1280x900 -nolisten tcp -no-host-grab \
+        -title "Vulthack scripted run" >"$work/xvfb.log" 2>&1 &
+else
+    Xvfb :$disp -screen 0 1280x900x24 -nolisten tcp >"$work/xvfb.log" 2>&1 &
+fi
 xvfb_pid=$!
 trap 'kill $game_pid $xvfb_pid 2>/dev/null' EXIT INT TERM
 export DISPLAY=:$disp
@@ -108,7 +121,7 @@ i=0
 until xdotool getdisplaygeometry >/dev/null 2>&1; do
     i=$((i + 1))
     if [ $i -ge 50 ] || ! kill -0 $xvfb_pid 2>/dev/null; then
-        die "Xvfb did not start on display :$disp (see $work/xvfb.log; SMOKE_DISPLAY picks another)"
+        die "$xserver did not start on display :$disp (see $work/xvfb.log; SMOKE_DISPLAY picks another)"
     fi
     sleep 0.1
 done
@@ -191,8 +204,12 @@ run_scenario() {
             ''|'#'*) ;;
             start)
                 # start [arguments for the game]
-                ( cd "$gamedir" && exec env -u NETHACKOPTIONS -u XDG_CONFIG_HOME HOME="$home" \
-                    SDL_AUDIODRIVER=dummy HACKDIR="$gamedir" \
+                # SDL prefers Wayland where there is a session of it, which
+                # would put the window on the desktop of whoever runs this
+                # and not on the virtual display
+                ( cd "$gamedir" && exec env -u NETHACKOPTIONS -u XDG_CONFIG_HOME \
+                    -u WAYLAND_DISPLAY HOME="$home" \
+                    SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy HACKDIR="$gamedir" \
                     ASAN_OPTIONS=detect_leaks=0:abort_on_error=0 \
                     UBSAN_OPTIONS=print_stacktrace=1 \
                     ./vulthack "$@" ) >>"$out/$name.stdout" 2>>"$out/$name.stderr" &

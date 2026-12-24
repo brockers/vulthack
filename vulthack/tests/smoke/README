@@ -99,3 +99,6 @@ Environment
     SMOKE_SANITIZE   0 to build without the sanitizers
     SMOKE_NOBUILD    1 to reuse the game the last run built
     SMOKE_DISPLAY    X display number for Xvfb (default: 97)
+    SMOKE_SHOW       1 to watch the run: the display is a window on your
+                     desktop (needs Xephyr) instead of an invisible one.
+                     Keep your own pointer out of that window meanwhile.
